@@ -134,6 +134,25 @@ export function trovaRegistroIva(codice: string): RegistroIvaDef {
   }
 }
 
+/**
+ * Predispone automaticamente la mappa completa di tutti i Registri IVA standard
+ * al momento della costituzione di una nuova azienda (A1, AS1, AI1, AR1, V1, V2, VS1, C1, CV1, R1).
+ */
+export function predisponiRegistriIvaAzienda(): Record<string, boolean> {
+  const mappa: Record<string, boolean> = {
+    vendite: true,
+    acquisti: true,
+    corrispettivi: true,
+    reverseCharge: true,
+  }
+  for (const reg of REGISTRI_IVA_STANDARD) {
+    if (reg.codice !== 'GEN') {
+      mappa[reg.codice] = true
+    }
+  }
+  return mappa
+}
+
 // 2. Modello di Predisposizione Scrittura "NO IVA" per Contabilità Semplificata (Paghe, Assicurazioni, INAIL, ecc.)
 export interface ScritturaNoIvaConfig {
   causaleCodice: string
@@ -183,10 +202,27 @@ export const TIPI_SCRITTURE_NO_IVA: ScritturaNoIvaConfig[] = [
     naturaSdi: 'N4',
   },
   {
+    causaleCodice: '899-FA',
+    causaleDescrizione: 'Scritture di Fine Anno (Ratei, Risconti, Ammortamenti, Rimanenze)',
+    anagraficaFittizia: 'Fornitori Non IVA',
+    registroDestinazione: 'A1',
+    codiceCgn: 'ESCL_IVA',
+    naturaSdi: 'Fuori campo',
+  },
+  {
+    causaleCodice: '899-CLI',
+    causaleDescrizione: 'Proventi / Operazioni Attive Fuori Campo IVA',
+    anagraficaFittizia: 'Clienti Non IVA',
+    registroDestinazione: 'V1',
+    codiceCgn: 'NO_IVA',
+    naturaSdi: 'Fuori campo',
+  },
+  {
     causaleCodice: '899-GEN',
     causaleDescrizione: 'Operazione non soggetta ad IVA (Spese Generali / Fuori Campo)',
     anagraficaFittizia: 'Fornitori Non IVA',
     registroDestinazione: 'A1',
     codiceCgn: 'NO_IVA',
+    naturaSdi: 'Fuori campo',
   },
 ]

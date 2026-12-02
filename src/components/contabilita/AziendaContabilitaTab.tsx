@@ -92,9 +92,13 @@ export function AziendaContabilitaTab({
   const [cgnFiltroAmbito, setCgnFiltroAmbito] = React.useState<string>('TUTTI')
   const [cgnRicerca, setCgnRicerca] = React.useState<string>('')
 
-  // Modale Rinumerazione Protocolli
+  // Modale Rinumerazione / Modifica Protocolli
   const [openModalRinumera, setOpenModalRinumera] = React.useState(false)
   const [rinumerando, setRinumerando] = React.useState(false)
+  const [rinumeraRegistro, setRinumeraRegistro] = React.useState<string>('A1')
+  const [rinumeraPartenza, setRinumeraPartenza] = React.useState<string>('1')
+  const [protEdits, setProtEdits] = React.useState<Record<string, string>>({})
+  const [salvandoSingoloProt, setSalvandoSingoloProt] = React.useState<string | null>(null)
 
   // Modale Nuova Registrazione Prima Nota / IVA
   const [openModalNuova, setOpenModalNuova] = React.useState(false)
@@ -256,9 +260,37 @@ export function AziendaContabilitaTab({
     }
   }
 
+  // Apertura modale Nuova Registrazione con pre-compilazione automatica del prossimo protocollo
+  const apriNuovaRegistrazione = (regOverride?: string) => {
+    const regTarget = regOverride || (filtroRegistro === 'TUTTI' ? 'A1' : filtroRegistro)
+    const regDef = trovaRegistroIva(regTarget)
+    const nextProt = datiContabili?.prossimiProtocolliPerRegistro?.[regTarget] ?? datiContabili?.prossimoProtocollo ?? 1
+    setFormPN((prev) => ({
+      ...prev,
+      registroCodice: regTarget,
+      tipoRegistro: regDef.tipo,
+      anno: filtroAnno || new Date().getFullYear().toString(),
+      protocollo: String(nextProt),
+    }))
+    setOpenModalNuova(true)
+  }
+
+  // Apertura modale Modifica Protocolli allineata al registro corrente
+  const apriModalModificaProtocolli = () => {
+    const regTarget = filtroRegistro === 'TUTTI' ? 'A1' : filtroRegistro
+    setRinumeraRegistro(regTarget)
+    setRinumeraPartenza('1')
+    const edits: Record<string, string> = {}
+    ;(datiContabili?.primaNota || []).forEach((e: any) => {
+      edits[e.id] = e.protocollo != null ? String(e.protocollo) : ''
+    })
+    setProtEdits(edits)
+    setOpenModalRinumera(true)
+  }
+
   // Azione Rinumera / Modifica Protocolli
   const handleRinumeraProtocolli = async () => {
-    const regTarget = filtroRegistro === 'TUTTI' ? 'A1' : filtroRegistro
+    const regTarget = rinumeraRegistro || (filtroRegistro === 'TUTTI' ? 'A1' : filtroRegistro)
     const annoTarget = filtroAnno || new Date().getFullYear().toString()
     setRinumerando(true)
     try {
@@ -269,6 +301,7 @@ export function AziendaContabilitaTab({
           action: 'rinumera-protocolli',
           registroCodice: regTarget,
           anno: annoTarget,
+          numeroPartenza: parseInt(rinumeraPartenza) || 1,
         }),
       })
       const dati = await res.json()
@@ -280,6 +313,36 @@ export function AziendaContabilitaTab({
       toast({ title: 'Errore rinumerazione', description: e.message, variant: 'destructive' })
     } finally {
       setRinumerando(false)
+    }
+  }
+
+  // Modifica manuale di un singolo numero di protocollo
+  const handleModificaSingoloProtocollo = async (entryId: string) => {
+    const val = protEdits[entryId]
+    const num = parseInt(val)
+    if (isNaN(num) || num < 1) {
+      toast({ title: 'Protocollo non valido', description: 'Inserisci un numero intero >= 1 (campo obbligatorio).', variant: 'destructive' })
+      return
+    }
+    setSalvandoSingoloProt(entryId)
+    try {
+      const res = await fetch(`/api/aziende/${aziendaId}/contabilita`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'modifica-protocollo',
+          entryId,
+          nuovoProtocollo: num,
+        }),
+      })
+      const dati = await res.json()
+      if (!res.ok) throw new Error(dati.error)
+      toast({ title: '✅ Protocollo aggiornato', description: dati.messaggio })
+      caricaContabilita()
+    } catch (e: any) {
+      toast({ title: 'Errore modifica protocollo', description: e.message, variant: 'destructive' })
+    } finally {
+      setSalvandoSingoloProt(null)
     }
   }
 
@@ -299,12 +362,16 @@ export function AziendaContabilitaTab({
     }
   }
 
-  // Pre-compilazione rapida per "Scritture NO IVA" (Paghe, INPS, INAIL, Assicurazioni)
+  // Pre-compilazione rapida per "Scritture NO IVA" (Paghe, INPS, INAIL, Assicurazioni, Fine Anno)
   const apriScritturaNoIva = (conf: typeof TIPI_SCRITTURE_NO_IVA[0]) => {
+    const regDest = conf.registroDestinazione || 'A1'
+    const regDef = trovaRegistroIva(regDest)
+    const nextProt = datiContabili?.prossimiProtocolliPerRegistro?.[regDest] ?? 1
     setFormPN((prev) => ({
       ...prev,
-      registroCodice: conf.registroDestinazione || 'A1',
-      tipoRegistro: 'ACQUISTI',
+      registroCodice: regDest,
+      tipoRegistro: regDef.tipo,
+      protocollo: String(nextProt),
       descrizione: conf.causaleDescrizione,
       anagraficaSoggetto: conf.anagraficaFittizia,
       codiceIvaCgn: conf.codiceCgn,
@@ -335,13 +402,22 @@ export function AziendaContabilitaTab({
     }
   }
 
-  // Stampa Ufficiale Registro IVA
+  // Stampa Ufficiale Registro IVA (ordinamento progressivo crescente per Protocollo 1..N)
   const handleStampaRegistro = () => {
-    const regNome = trovaRegistroIva(filtroRegistro).nome
+    const regNome = filtroRegistro === 'TUTTI' ? 'Tutti i Registri IVA' : `${filtroRegistro} — ${trovaRegistroIva(filtroRegistro).nome}`
     const printWindow = window.open('', '_blank')
     if (!printWindow) return
 
-    const rowsHtml = (datiContabili?.primaNota || []).map((e: any) => `
+    const ordinatePerProtocollo = [...(datiContabili?.primaNota || [])].sort((a: any, b: any) => {
+      const regCmp = (a.registroCodice || 'A1').localeCompare(b.registroCodice || 'A1')
+      if (regCmp !== 0) return regCmp
+      const pA = a.protocollo ?? Number.MAX_SAFE_INTEGER
+      const pB = b.protocollo ?? Number.MAX_SAFE_INTEGER
+      if (pA !== pB) return pA - pB
+      return new Date(a.dataRegistrazione).getTime() - new Date(b.dataRegistrazione).getTime()
+    })
+
+    const rowsHtml = ordinatePerProtocollo.map((e: any) => `
       <tr>
         <td style="border: 1px solid #ddd; padding: 6px; font-family: monospace; font-weight: bold;">${e.registroCodice || 'A1'}/${e.protocollo || '—'}</td>
         <td style="border: 1px solid #ddd; padding: 6px;">${formatData(e.dataRegistrazione)}</td>
@@ -437,7 +513,7 @@ export function AziendaContabilitaTab({
               </Button>
               <Button
                 size="sm"
-                onClick={() => setOpenModalNuova(true)}
+                onClick={() => apriNuovaRegistrazione()}
                 className="bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs shadow-sm"
               >
                 <Plus className="h-4 w-4 mr-1" /> Nuova Scrittura
@@ -524,12 +600,12 @@ export function AziendaContabilitaTab({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setOpenModalRinumera(true)}
+                    onClick={apriModalModificaProtocolli}
                     className="h-8 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-300"
                     title="Controllo e correzione automatica protocolli progressivi del registro"
                   >
                     <RotateCcw className="h-3.5 w-3.5 mr-1.5 text-amber-600" />
-                    Modifica / Rinumera Protocolli
+                    Modifica Protocolli
                   </Button>
 
                   <Button
@@ -546,7 +622,7 @@ export function AziendaContabilitaTab({
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => setOpenModalNuova(true)}
+                    onClick={() => apriNuovaRegistrazione()}
                     className="h-8 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white"
                   >
                     <Plus className="h-3.5 w-3.5 mr-1" />
@@ -554,6 +630,62 @@ export function AziendaContabilitaTab({
                   </Button>
                 </div>
               </div>
+
+              {/* Barra Struttura Registri IVA Predisposti (Acquisti, Vendite, Corrispettivi, Riepilogativo) */}
+              <div className="pt-3 border-t border-gray-200/70 mt-3 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="font-semibold text-gray-500 uppercase tracking-wider mr-1">Registri Predisposti:</span>
+                  {[
+                    { label: 'Acquisti', codes: ['A1', 'AS1', 'AI1', 'AR1'], tone: 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100', activeTone: 'bg-blue-600 text-white border-blue-600' },
+                    { label: 'Vendite', codes: ['V1', 'V2', 'VS1'], tone: 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100', activeTone: 'bg-emerald-600 text-white border-emerald-600' },
+                    { label: 'Corrispettivi', codes: ['C1', 'CV1'], tone: 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100', activeTone: 'bg-purple-600 text-white border-purple-600' },
+                    { label: 'Riepilogativo', codes: ['R1'], tone: 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200', activeTone: 'bg-slate-700 text-white border-slate-700' },
+                  ].map((gruppo) => (
+                    <div key={gruppo.label} className="inline-flex items-center gap-1 mr-2">
+                      <span className="text-[10px] text-gray-400 font-medium">{gruppo.label}:</span>
+                      {gruppo.codes.map((code) => {
+                        const def = trovaRegistroIva(code)
+                        const active = filtroRegistro === code
+                        const count = datiContabili?.conteggiPerRegistro?.[code] ?? 0
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => setFiltroRegistro(code)}
+                            title={`${code} — ${def.nome}: ${def.descrizione}`}
+                            className={`px-2 py-0.5 rounded border font-mono text-[11px] font-semibold transition-colors ${active ? gruppo.activeTone : gruppo.tone}`}
+                          >
+                            {code} <span className="opacity-75 font-normal">({count})</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Controllo Automatico Protocolli sul Registro Selezionato */}
+              {datiContabili?.diagnosticaProtocolli && !datiContabili.diagnosticaProtocolli.regolare && (
+                <div className="mt-3 p-2.5 rounded-lg bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">
+                        Controllo Automatico Protocolli ({datiContabili.diagnosticaProtocolli.registroCodice}/{datiContabili.diagnosticaProtocolli.anno}):
+                      </span>{' '}
+                      {datiContabili.diagnosticaProtocolli.messaggi.join(' ')}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={apriModalModificaProtocolli}
+                    className="h-7 text-[11px] bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
+                  >
+                    <RotateCcw className="h-3 w-3 mr-1" /> Correggi / Rinumera Ora
+                  </Button>
+                </div>
+              )}
 
               {/* Bottoni Rapidi Scritture NO IVA (Contabilità Semplificata) */}
               <div className="flex flex-wrap items-center gap-2 pt-3">
@@ -612,7 +744,7 @@ export function AziendaContabilitaTab({
                             </p>
                             <Button
                               size="sm"
-                              onClick={() => setOpenModalNuova(true)}
+                              onClick={() => apriNuovaRegistrazione()}
                               className="bg-blue-600 hover:bg-blue-700 text-white text-xs"
                             >
                               <Plus className="h-4 w-4 mr-1" /> Aggiungi Registrazione
@@ -1019,42 +1151,144 @@ export function AziendaContabilitaTab({
       </Tabs>
 
       {/* ─────────────────────────────────────────────────────────────
-          MODAL: RINUMERAZIONE / MODIFICA PROTOCOLLI DEL REGISTRO
+          MODAL: MODIFICA & RINUMERAZIONE PROTOCOLLI DEL REGISTRO IVA
          ───────────────────────────────────────────────────────────── */}
       <Dialog open={openModalRinumera} onOpenChange={setOpenModalRinumera}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-amber-800">
+            <DialogTitle className="flex items-center gap-2 text-amber-900">
               <RotateCcw className="h-5 w-5 text-amber-600" />
-              Rinumera Protocolli Registro {filtroRegistro === 'TUTTI' ? 'A1' : filtroRegistro}
+              Modifica &amp; Rinumerazione Protocolli — Registro {rinumeraRegistro} ({filtroAnno})
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Questa funzione riordina cronologicamente le scritture in base alla data di registrazione e riassegna i protocolli consecutivi (1, 2, 3...) eliminando eventuali buchi o errori di digitazione.
+              Controllo automatico della sequenza progressiva dei protocolli (obbligatori per l&apos;ordinamento nella stampa dei registri IVA). Puoi rinumerare l&apos;intero registro per eliminare salti/duplicati oppure correggere un singolo protocollo.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-2 text-xs">
-            <div className="bg-amber-50 p-3 rounded-lg border border-amber-200 text-amber-900 space-y-1">
-              <p className="font-semibold">Parametri di esecuzione:</p>
-              <p>• Registro IVA target: <strong>{filtroRegistro === 'TUTTI' ? 'A1 - Acquisti Ordinari' : filtroRegistro}</strong></p>
-              <p>• Anno fiscale: <strong>{filtroAnno}</strong></p>
-              <p>• Ordine: Data Registrazione crescente e ordine temporale di creazione.</p>
+          <div className="space-y-4 py-2 text-xs">
+            {/* Selezione Registro, Anno e Numero di Partenza */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-amber-50/70 rounded-lg border border-amber-200">
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs font-semibold text-amber-950">Registro IVA da Controllare / Rinumerare</Label>
+                <Select value={rinumeraRegistro} onValueChange={setRinumeraRegistro}>
+                  <SelectTrigger className="h-8 bg-white text-xs font-semibold">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REGISTRI_IVA_STANDARD.map((r) => (
+                      <SelectItem key={r.codice} value={r.codice}>
+                        {r.codice} — {r.nome} ({datiContabili?.conteggiPerRegistro?.[r.codice] ?? 0})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-amber-950">Parti dal N.</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={rinumeraPartenza}
+                  onChange={(e) => setRinumeraPartenza(e.target.value)}
+                  className="h-8 bg-white text-xs font-mono font-bold"
+                />
+              </div>
             </div>
-            <p className="text-gray-500">
-              I numeri di protocollo verranno aggiornati automaticamente nel database unificato dello studio.
-            </p>
+
+            {/* Esito Controllo Automatico */}
+            {datiContabili?.diagnosticaProtocolli && (
+              <div
+                className={`p-3 rounded-lg border space-y-1 ${
+                  datiContabili.diagnosticaProtocolli.regolare
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-red-50 border-red-200 text-red-900'
+                }`}
+              >
+                <p className="font-bold flex items-center gap-1.5">
+                  {datiContabili.diagnosticaProtocolli.regolare ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  ) : (
+                    <AlertCircle className="h-4 w-4 text-red-600" />
+                  )}
+                  Controllo Automatico ({datiContabili.diagnosticaProtocolli.registroCodice}/{datiContabili.diagnosticaProtocolli.anno}):
+                </p>
+                <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+                  {datiContabili.diagnosticaProtocolli.messaggi.map((m: string, idx: number) => (
+                    <li key={idx}>{m}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Correzione Rapida Singolo Protocollo */}
+            {datiContabili?.primaNota && datiContabili.primaNota.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-gray-700">Correzione Manuale Singoli Protocolli (opzionale)</span>
+                  <span className="text-[10px] text-gray-400">Ordinati per protocollo crescente</span>
+                </div>
+                <div className="max-h-56 overflow-y-auto border rounded-lg">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-gray-50 text-[11px]">
+                        <TableHead className="w-28">Protocollo</TableHead>
+                        <TableHead className="w-24">Data Reg.</TableHead>
+                        <TableHead>Descrizione</TableHead>
+                        <TableHead className="w-24 text-right">Salva</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {[...datiContabili.primaNota]
+                        .filter((e: any) => (e.registroCodice || 'A1') === rinumeraRegistro)
+                        .sort((a: any, b: any) => (a.protocollo ?? 999999) - (b.protocollo ?? 999999))
+                        .map((entry: any) => (
+                          <TableRow key={entry.id} className="text-[11px]">
+                            <TableCell className="py-1.5">
+                              <div className="flex items-center gap-1">
+                                <span className="font-mono text-gray-400">{entry.registroCodice || 'A1'}/</span>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  value={protEdits[entry.id] ?? (entry.protocollo != null ? String(entry.protocollo) : '')}
+                                  onChange={(e) => setProtEdits((prev) => ({ ...prev, [entry.id]: e.target.value }))}
+                                  className="h-7 w-16 text-xs font-mono font-bold px-1.5 bg-white"
+                                />
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-1.5 whitespace-nowrap">{formatData(entry.dataRegistrazione)}</TableCell>
+                            <TableCell className="py-1.5 max-w-[200px] truncate">{entry.descrizione}</TableCell>
+                            <TableCell className="py-1.5 text-right">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={salvandoSingoloProt === entry.id}
+                                onClick={() => handleModificaSingoloProtocollo(entry.id)}
+                                className="h-7 px-2 text-[11px]"
+                              >
+                                {salvandoSingoloProt === entry.id ? '...' : 'Applica'}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            )}
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="flex flex-col sm:flex-row gap-2 justify-between">
             <Button variant="outline" size="sm" onClick={() => setOpenModalRinumera(false)}>
-              Annulla
+              Chiudi
             </Button>
             <Button
               onClick={handleRinumeraProtocolli}
               disabled={rinumerando}
               className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
             >
-              {rinumerando ? 'Rinumerazione in corso...' : 'Esegui Rinumerazione'}
+              <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
+              {rinumerando ? 'Rinumerazione in corso...' : `Rinumera Automaticamente ${rinumeraRegistro}/${filtroAnno} (da #${rinumeraPartenza || 1})`}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1086,10 +1320,12 @@ export function AziendaContabilitaTab({
                   value={formPN.registroCodice}
                   onValueChange={(v) => {
                     const reg = trovaRegistroIva(v)
+                    const nextProt = datiContabili?.prossimiProtocolliPerRegistro?.[v] ?? 1
                     setFormPN({
                       ...formPN,
                       registroCodice: v,
                       tipoRegistro: reg.tipo,
+                      protocollo: String(nextProt),
                     })
                   }}
                 >
@@ -1111,15 +1347,21 @@ export function AziendaContabilitaTab({
                   <Label htmlFor="pn-protocollo" className="text-xs font-semibold text-blue-900">
                     Protocollo N. *
                   </Label>
-                  <span className="text-[10px] text-blue-600">Auto (Prossimo)</span>
+                  <span className="text-[10px] text-blue-700 font-semibold">
+                    Auto: #{datiContabili?.prossimiProtocolliPerRegistro?.[formPN.registroCodice] ?? 1}
+                  </span>
                 </div>
                 <Input
                   id="pn-protocollo"
-                  placeholder="Automatico"
+                  type="number"
+                  min={1}
+                  required
+                  placeholder={String(datiContabili?.prossimiProtocolliPerRegistro?.[formPN.registroCodice] ?? 1)}
                   value={formPN.protocollo}
                   onChange={(e) => setFormPN({ ...formPN, protocollo: e.target.value })}
                   className="bg-white text-xs font-mono font-bold"
                 />
+                <p className="text-[10px] text-blue-700/80">Obbligatorio per stampa progressiva registri IVA</p>
               </div>
             </div>
 
@@ -1334,13 +1576,56 @@ export function AziendaContabilitaTab({
                   <input
                     type="checkbox"
                     checked={formPN.isScritturaNoIva}
-                    onChange={(e) => setFormPN({ ...formPN, isScritturaNoIva: e.target.checked })}
+                    onChange={(e) => {
+                      const checked = e.target.checked
+                      setFormPN((prev) => ({
+                        ...prev,
+                        isScritturaNoIva: checked,
+                        ...(checked
+                          ? {
+                              aliquotaIva: '0',
+                              impostaIva: '0',
+                              codiceIvaCgn: prev.codiceIvaCgn || 'NO_IVA',
+                              naturaSdi: prev.naturaSdi || 'Fuori campo',
+                              anagraficaSoggetto: prev.anagraficaSoggetto || 'Fornitori Non IVA',
+                            }
+                          : {}),
+                      }))
+                    }}
                     className="rounded text-amber-600 h-3.5 w-3.5"
                   />
                   <span className="text-amber-800 font-medium">Scrittura NO IVA (Causale 899)</span>
                 </label>
               </div>
             </div>
+
+            {/* Assistente Rapido Scritture NO IVA (Regime Semplificato) */}
+            {formPN.isScritturaNoIva && (
+              <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 flex flex-wrap items-center gap-2 text-[11px] text-amber-950">
+                <span className="font-semibold">Anagrafica Fittizia &amp; Codice IVA:</span>
+                <button
+                  type="button"
+                  onClick={() => setFormPN((p) => ({ ...p, anagraficaSoggetto: 'Fornitori Non IVA', registroCodice: 'A1', tipoRegistro: 'ACQUISTI', codiceIvaCgn: 'NO_IVA', naturaSdi: 'Fuori campo', aliquotaIva: '0', impostaIva: '0' }))}
+                  className="px-2 py-0.5 rounded bg-white border border-amber-300 hover:bg-amber-100 font-medium"
+                >
+                  Fornitori Non IVA (Reg. A1)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormPN((p) => ({ ...p, anagraficaSoggetto: 'Clienti Non IVA', registroCodice: 'V1', tipoRegistro: 'VENDITE', codiceIvaCgn: 'NO_IVA', naturaSdi: 'Fuori campo', aliquotaIva: '0', impostaIva: '0' }))}
+                  className="px-2 py-0.5 rounded bg-white border border-amber-300 hover:bg-amber-100 font-medium"
+                >
+                  Clienti Non IVA (Reg. V1)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormPN((p) => ({ ...p, codiceIvaCgn: 'ESCL_IVA', naturaSdi: 'Fuori campo', aliquotaIva: '0', impostaIva: '0' }))}
+                  className="px-2 py-0.5 rounded bg-white border border-amber-300 hover:bg-amber-100 font-medium"
+                >
+                  Codice: ESCL_IVA (Escludi IVA)
+                </button>
+              </div>
+            )}
 
             {/* Riquadro Avviso Preventivo dell'Agente Mastro in Tempo Reale */}
             {inlineWarning && (

@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma'
 import { z } from 'zod'
 import { validaDatiFiscaliCliente } from '@/lib/fiscal-validators'
 import { assureDbSchemaAligned } from '@/lib/db-align'
+import { predisponiRegistriIvaAzienda } from '@/lib/registri-iva'
 
 // Schema validazione nuova azienda
 const nuovaAziendaSchema = z.object({
@@ -133,6 +134,9 @@ export async function POST(request: Request) {
       ? dati.antiriciclaggioObbligo
       : Boolean(pIvaVal)
 
+    // Predisposizione automatica di tutti i Registri IVA standard (A1, AS1, AI1, AR1, V1, V2, VS1, C1, CV1, R1)
+    const registriIvaPredisposti = dati.registriIva ?? predisponiRegistriIvaAzienda()
+
     const azienda = await prisma.company.create({
       data: {
         ...dati,
@@ -142,6 +146,7 @@ export async function POST(request: Request) {
         partitaIva: pIvaVal,
         antiriciclaggioObbligo: obbligoAntiriciclaggio,
         settoreAttivita: dati.settoreAttivita || (pIvaVal ? 'CONTABILITA' : 'CAF'),
+        registriIva: registriIvaPredisposti,
       },
     })
 
