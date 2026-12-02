@@ -4,6 +4,7 @@ import path from "path";
 const nextConfig: NextConfig = {
   // Impostazioni per la produzione
   poweredByHeader: false,
+  turbopack: {},
   webpack: (config) => {
     config.resolve.alias = {
       ...(config.resolve.alias || {}),
