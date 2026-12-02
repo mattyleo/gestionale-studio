@@ -50,31 +50,92 @@ export async function GET(request: Request) {
       return NextResponse.json({ successo: true, documento: doc })
     }
 
-    // Auto-seed: se la tabella è vuota e la guida CGN è presente nella cartella uploads, indicizzala subito
-    const totale = await prisma.studioKnowledgeDocument.count()
-    if (totale === 0) {
-      const cgnPath = path.join(process.cwd(), 'uploads', 'manuali-ia', 'guida-schematica-codici-natura-iva-cgn.pdf')
-      if (fs.existsSync(cgnPath)) {
-        try {
-          const buffer = fs.readFileSync(cgnPath)
-          const estrazione = await estraiTestoDaPdf(buffer)
-          await prisma.studioKnowledgeDocument.create({
-            data: {
-              titolo: 'Guida Schematica Codici IVA e Natura SDI (CGN)',
-              descrizione: 'Tavola di raccordo codifiche software CGN, Natura IVA AdE N1-N7, Reverse Charge e Scritture NO IVA (Causale 899)',
-              categoria: 'IVA & Fatturazione',
-              nomeFile: 'guida-schematica-codici-natura-iva-cgn.pdf',
-              dimensioneBytes: buffer.length,
-              testoEstratto: estrazione.testo,
-              pagineConteggio: estrazione.numPagine || 5,
-              annoRiferimento: '2025',
-              fonte: 'CGN / Agenzia delle Entrate',
-              attivo: true,
-            },
-          })
-        } catch (seedErr: any) {
-          console.warn('Auto-seed guida CGN saltato:', seedErr.message)
-        }
+    // Auto-seed: indicizza automaticamente tutti i manuali CGN presenti nella cartella uploads/manuali-ia se non ancora in DB
+    const manualiPredefiniti = [
+      {
+        nomeFile: 'guida-schematica-codici-natura-iva-cgn.pdf',
+        titolo: 'Guida Schematica Codici IVA e Natura SDI (CGN)',
+        descrizione: 'Tavola di raccordo codifiche software CGN, Natura IVA AdE N1-N7, Reverse Charge, Split Payment e Scritture NO IVA (Causale 899)',
+        categoria: 'IVA & Fatturazione',
+        pagine: 5,
+        anno: '2026',
+        fonte: 'CGN / Agenzia delle Entrate',
+      },
+      {
+        nomeFile: 'guida-operativa-registro-iva-vendite-cgn.pdf',
+        titolo: 'Guida Operativa: Registro IVA Vendite a Norma DPR 633/1972',
+        descrizione: 'Art. 23 DPR 633/72, fatture immediate e differite, sezionali V1/V2/VS1, controllo bloccante protocolli e checklist di conformità',
+        categoria: 'IVA & Fatturazione',
+        pagine: 3,
+        anno: '2026',
+        fonte: 'CGN / DPR 633/1972',
+      },
+      {
+        nomeFile: 'guida-operativa-registro-iva-acquisti-cgn.pdf',
+        titolo: 'Guida Operativa: Registro IVA Acquisti a Norma DPR 633/1972',
+        descrizione: 'Artt. 19, 25, 39 DPR 633/72, Data SdI, regola dei 15 giorni, cavallo d\'anno, sezionali A1/AR1/AI1/AS1/AD1, Reverse Charge e Scritture NO IVA (899)',
+        categoria: 'IVA & Fatturazione',
+        pagine: 3,
+        anno: '2026',
+        fonte: 'CGN / DPR 633/1972',
+      },
+      {
+        nomeFile: 'guida-operativa-principio-di-cassa-presunzione-cgn.pdf',
+        titolo: 'Guida Operativa: Principio di Cassa & Regime di Presunzione (Art. 18 c. 5 DPR 600/73)',
+        descrizione: 'Incassi e pagamenti veloci (820INC/810PAF/840POS), Cassa Reale vs Presunzione (Art. 18 c. 5), costi senza IVA (899/850SSC) e quadro regimi LM/RE/RG',
+        categoria: 'Bilancio & Contabilità',
+        pagine: 3,
+        anno: '2026',
+        fonte: 'CGN / TUIR & DPR 600/73',
+      },
+      {
+        nomeFile: 'guida-operativa-liquidazioni-iva-acconto-cgn.pdf',
+        titolo: 'Guida Operativa: Liquidazioni Periodiche, Annuale e Calcolo Acconto IVA',
+        descrizione: 'Periodicità IVA e tributi F24 (6001-6012, 6031-6033), flusso Simula/Chiudi/Riapri, Acconto 27/12 (Storico/Previsionale/Effettivo, 6013/6035), Riepilogo Annuale (6099) e LIPE',
+        categoria: 'Deleghe F24 & Tributi',
+        pagine: 3,
+        anno: '2026',
+        fonte: 'CGN / DPR 633/72 & L. 405/1990',
+      },
+      {
+        nomeFile: 'guida-operativa-regime-forfetario-cgn.pdf',
+        titolo: 'Guida Operativa: Gestione Contabile Regime Forfetario (L. 190/2014)',
+        descrizione: 'Parametrizzazione CGN, causali 300/300RIT, bollo 2€ N2.2, acquisti Quadro RS (RS371-RS382), raccordo Quadro LM (LM22-LM41) e chiusura annuale forfettari',
+        categoria: 'Imposte Dirette & Redditi',
+        pagine: 3,
+        anno: '2026',
+        fonte: 'CGN / L. 190/2014',
+      },
+    ]
+
+    const esistenti = await prisma.studioKnowledgeDocument.findMany({
+      select: { nomeFile: true },
+    })
+    const nomiEsistenti = new Set(esistenti.map((d) => d.nomeFile))
+
+    for (const m of manualiPredefiniti) {
+      if (nomiEsistenti.has(m.nomeFile)) continue
+      const filePath = path.join(process.cwd(), 'uploads', 'manuali-ia', m.nomeFile)
+      if (!fs.existsSync(filePath)) continue
+      try {
+        const buffer = fs.readFileSync(filePath)
+        const estrazione = await estraiTestoDaPdf(buffer)
+        await prisma.studioKnowledgeDocument.create({
+          data: {
+            titolo: m.titolo,
+            descrizione: m.descrizione,
+            categoria: m.categoria,
+            nomeFile: m.nomeFile,
+            dimensioneBytes: buffer.length,
+            testoEstratto: estrazione.testo,
+            pagineConteggio: m.pagine || estrazione.numPagine || 1,
+            annoRiferimento: m.anno,
+            fonte: m.fonte,
+            attivo: true,
+          },
+        })
+      } catch (seedErr: any) {
+        console.warn(`Auto-seed ${m.nomeFile} saltato:`, seedErr.message)
       }
     }
 

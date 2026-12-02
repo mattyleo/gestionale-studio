@@ -142,7 +142,16 @@ export function AziendaContabilitaTab({
     const aliq = parseFloat(formPN.aliquotaIva) || 0
     const desc = (formPN.descrizione || '').toLowerCase()
 
-    // 1. Squadratura Dare != Avere
+    // 1. Coerenza cronologica: Data registrazione >= Data documento (regola bloccante CGN / DPR 633/72)
+    if (formPN.dataRegistrazione && formPN.dataDocumento && formPN.dataRegistrazione < formPN.dataDocumento) {
+      return {
+        tipo: 'ERRORE',
+        titolo: 'Data Registrazione anteriore alla Data Documento',
+        messaggio: `Per conformità SdI / DPR 633/72 (artt. 23 e 25), la Data di Registrazione (${formPN.dataRegistrazione}) non può essere anteriore alla Data Documento (${formPN.dataDocumento}).`,
+      }
+    }
+
+    // 2. Squadratura Dare != Avere
     if (d > 0 && a > 0 && Math.abs(d - a) > 0.01) {
       return {
         tipo: 'ERRORE',

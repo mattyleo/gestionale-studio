@@ -53,6 +53,14 @@ export const REGISTRI_IVA_STANDARD: RegistroIvaDef[] = [
     reverseCharge: true,
     isAttivoDefault: true,
   },
+  {
+    codice: 'AD1',
+    nome: 'Bollette Doganali',
+    tipo: 'ACQUISTI',
+    descrizione: 'Importazioni da paesi Extra-UE con attestazione del tributo assolto in dogana (100DOG / 130DOG)',
+    sezionaleDefault: 'AD1',
+    isAttivoDefault: true,
+  },
 
   // ── Registri Vendite ──
   {
