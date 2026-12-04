@@ -60,6 +60,49 @@ export default function AziendaDettaglioPage() {
   const [attivita, setAttivita] = React.useState<any[]>([])
   const [fatture, setFatture] = React.useState<any[]>([])
 
+  // Autocomplete Codici ATECO da PDF Studio
+  const [atecoRisultati, setAtecoRisultati] = React.useState<any[]>([])
+  const [atecoTotale, setAtecoTotale] = React.useState<number>(0)
+  const [atecoDropdownOpen, setAtecoDropdownOpen] = React.useState(false)
+  const [caricandoPdfAteco, setCaricandoPdfAteco] = React.useState(false)
+  const atecoFileInputRef = React.useRef<HTMLInputElement | null>(null)
+
+  const cercaCodiciAteco = React.useCallback(async (query: string) => {
+    try {
+      const res = await fetch(`/api/ateco?cerca=${encodeURIComponent(query)}`)
+      const json = await res.json()
+      if (res.ok) {
+        setAtecoRisultati(json.codici || [])
+        setAtecoTotale(json.totaleInArchivio || 0)
+      }
+    } catch {
+      // ignora
+    }
+  }, [])
+
+  const handleCaricaPdfAteco = async (file: File | null) => {
+    if (!file) return
+    setCaricandoPdfAteco(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const res = await fetch('/api/ateco', { method: 'POST', body: fd })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      toast({
+        title: `✅ ${json.importati} Codici ATECO importati dal PDF!`,
+        description: `Archivio ATECO dello studio aggiornato (${json.totaleInArchivio} voci totali). Ora puoi cercarli direttamente nel campo Codice ATECO.`,
+      })
+      cercaCodiciAteco(form.codiceAteco || '')
+      setAtecoDropdownOpen(true)
+    } catch (e: any) {
+      toast({ title: 'Errore caricamento PDF ATECO', description: e.message, variant: 'destructive' })
+    } finally {
+      setCaricandoPdfAteco(false)
+      if (atecoFileInputRef.current) atecoFileInputRef.current.value = ''
+    }
+  }
+
   // Tariffe concordate per il cliente
   const [serviziDisponibili, setServiziDisponibili] = React.useState<any[]>([])
   const [openTariffaModal, setOpenTariffaModal] = React.useState(false)
@@ -767,12 +810,19 @@ export default function AziendaDettaglioPage() {
                       </Label>
                       <Select
                         value={form.periodicitaIva}
-                        onValueChange={(v) => setForm({ ...form, periodicitaIva: v })}
+                        onValueChange={(v) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            periodicitaIva: v,
+                            ...(v === 'FORFETTARIO' ? { regimeContabile: 'FORFETTARIO' } : {}),
+                          }))
+                        }
                       >
                         <SelectTrigger id="periodicitaIva" className="bg-white">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
+                          <SelectItem value="FORFETTARIO">Forfettario (Annuale senza Dichiarazione — Esente IVA)</SelectItem>
                           <SelectItem value="MENSILE">Mensile (16 del mese successivo)</SelectItem>
                           <SelectItem value="TRIMESTRALE">Trimestrale Ordinaria (+1% int.)</SelectItem>
                           <SelectItem value="SPECIALE_TRIMESTRALE">Speciale Trimestrale (senza int. ex art. 74)</SelectItem>
@@ -787,14 +837,24 @@ export default function AziendaDettaglioPage() {
                       </Label>
                       <Select
                         value={form.regimeContabile}
-                        onValueChange={(v) => setForm({ ...form, regimeContabile: v })}
+                        onValueChange={(v) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            regimeContabile: v,
+                            ...(v === 'FORFETTARIO'
+                              ? { periodicitaIva: 'FORFETTARIO' }
+                              : prev.periodicitaIva === 'FORFETTARIO'
+                              ? { periodicitaIva: 'TRIMESTRALE' }
+                              : {}),
+                          }))
+                        }
                       >
                         <SelectTrigger id="regimeContabile" className="bg-white font-medium">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="PROFESSIONISTI">Professionisti (Principio di Cassa)</SelectItem>
-                          <SelectItem value="FORFETTARIO">Forfettario (L. 190/2014 - No IVA)</SelectItem>
+                          <SelectItem value="FORFETTARIO">Forfettario (L. 190/2014 — Principio di Cassa, No IVA)</SelectItem>
                           <SelectItem value="SEMPLIFICATO">Imprese Semplificato (Registri IVA Cassa)</SelectItem>
                           <SelectItem value="ORDINARIO">Imprese Ordinario (Competenza Economica)</SelectItem>
                         </SelectContent>
@@ -802,30 +862,88 @@ export default function AziendaDettaglioPage() {
                     </div>
                   </div>
 
-                  {/* ATECO & Gruppo Ammortamenti */}
+                  {/* Avviso automatico Regime Forfettario -> Principio di Cassa */}
+                  {form.regimeContabile === 'FORFETTARIO' && (
+                    <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>
+                        <strong>Regime Forfettario attivo (L. 190/2014):</strong> Periodicità IVA impostata su <strong>Forfettario</strong> e gestione fiscale <strong>per Cassa pura</strong> (ricavi e costi rilevano solo alla data di effettivo incasso/pagamento — Quadro LM / RS).
+                      </span>
+                    </div>
+                  )}
+
+                  {/* ATECO (con ricerca dinamica dal PDF caricato) & Gruppo Ammortamenti */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
+                    <div className="space-y-1.5 relative">
+                      <div className="flex items-center justify-between gap-1">
                         <Label htmlFor="codiceAteco" className="text-xs font-semibold text-gray-700">
-                          Codice ATECO
+                          Codice ATECO {atecoTotale > 0 ? <span className="text-[10px] font-normal text-blue-600">({atecoTotale} in archivio)</span> : null}
                         </Label>
-                        <span className="text-[10px] text-gray-500">Es. 69.20.11 o 49.41.00</span>
+                        <input
+                          ref={atecoFileInputRef}
+                          type="file"
+                          accept=".pdf,.txt"
+                          className="hidden"
+                          onChange={(e) => handleCaricaPdfAteco(e.target.files?.[0] || null)}
+                        />
+                        <button
+                          type="button"
+                          disabled={caricandoPdfAteco}
+                          onClick={() => atecoFileInputRef.current?.click()}
+                          className="text-[10px] font-semibold text-blue-700 hover:text-blue-900 bg-white border border-blue-200 hover:bg-blue-50 px-1.5 py-0.5 rounded transition-colors"
+                          title="Carica il foglio PDF dei codici ATECO dello studio per popolare l'elenco a tendina"
+                        >
+                          {caricandoPdfAteco ? 'Caricamento...' : '📄 Carica PDF ATECO'}
+                        </button>
                       </div>
                       <Input
                         id="codiceAteco"
-                        placeholder="es. 69.20.11"
+                        placeholder="Digita codice (es. 43.21) o parola..."
                         value={form.codiceAteco}
+                        onFocus={() => {
+                          cercaCodiciAteco(form.codiceAteco || '')
+                          setAtecoDropdownOpen(true)
+                        }}
+                        onBlur={() => setTimeout(() => setAtecoDropdownOpen(false), 200)}
                         onChange={(e) => {
                           const val = e.target.value
-                          const trovato = LISTA_ATECO_COMUNI.find(a => a.codice === val.trim())
-                          setForm({
-                            ...form,
-                            codiceAteco: val,
-                            descrizioneAteco: trovato ? trovato.descrizione : form.descrizioneAteco,
-                          })
+                          setForm({ ...form, codiceAteco: val })
+                          cercaCodiciAteco(val)
+                          setAtecoDropdownOpen(true)
                         }}
                         className="bg-white font-mono text-sm"
+                        autoComplete="off"
                       />
+                      {atecoDropdownOpen && atecoRisultati.length > 0 && (
+                        <div className="absolute z-50 left-0 right-0 sm:w-[460px] mt-1 max-h-64 overflow-y-auto bg-white border border-blue-200 rounded-lg shadow-xl divide-y divide-gray-100">
+                          {atecoRisultati.map((item: any) => (
+                            <button
+                              key={item.id || item.codice}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault()
+                                setForm((prev) => ({
+                                  ...prev,
+                                  codiceAteco: item.codice,
+                                  descrizioneAteco: item.descrizione,
+                                }))
+                                setAtecoDropdownOpen(false)
+                              }}
+                              className="w-full text-left px-3 py-2 hover:bg-blue-50 transition-colors flex items-start justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <span className="font-mono font-bold text-blue-800">{item.codice}</span>
+                                <span className="text-gray-700 ml-2">{item.descrizione}</span>
+                              </div>
+                              {item.coefficienteRedditivita != null && (
+                                <Badge variant="outline" className="text-[10px] shrink-0 bg-emerald-50 text-emerald-800 border-emerald-200">
+                                  Coeff. {Number(item.coefficienteRedditivita)}%
+                                </Badge>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-1.5 sm:col-span-2">

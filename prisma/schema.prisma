@@ -904,3 +904,18 @@ model StudioPayrollTemplate {
 
   @@map("studio_payroll_templates")
 }
+
+// Tabella Codici ATECO importabile da PDF dello Studio (con ricerca dinamica e coeff. forfettari)
+model StudioAtecoCode {
+  id                      String   @id @default(cuid())
+  codice                  String   @unique // es. "43.21.01"
+  descrizione             String
+  coefficienteRedditivita Decimal? @db.Decimal(5, 2) // es. 86.00, 78.00, 67.00, 40.00
+  gruppo                  String?
+  fonte                   String?  @default("PDF Studio")
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@index([codice])
+  @@map("studio_ateco_codes")
+}

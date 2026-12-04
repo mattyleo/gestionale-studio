@@ -262,6 +262,21 @@ export async function assureDbSchemaAligned() {
       )
     `)
 
+    // 11. Tabella studio_ateco_codes (Codici ATECO importati da PDF per autocomplete)
+    await executeSingleStatement(`
+      CREATE TABLE IF NOT EXISTS "studio_ateco_codes" (
+        "id" TEXT PRIMARY KEY,
+        "codice" TEXT NOT NULL UNIQUE,
+        "descrizione" TEXT NOT NULL,
+        "coefficienteRedditivita" DECIMAL(5, 2),
+        "gruppo" TEXT,
+        "fonte" TEXT DEFAULT 'PDF Studio',
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "studio_ateco_codes_codice_idx" ON "studio_ateco_codes"("codice")`)
+
     isAligned = true
   } catch (err: any) {
     console.warn('Avviso allineamento schema runtime saltato o già presente:', err?.message)
