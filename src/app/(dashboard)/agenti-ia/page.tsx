@@ -87,6 +87,15 @@ export default function AgentiIaPage() {
   const [salvandoManuale, setSalvandoManuale] = React.useState(false)
   const [ricercaManuali, setRicercaManuali] = React.useState('')
   const [docVisualizzato, setDocVisualizzato] = React.useState<any | null>(null)
+  // Indicizzazione Cartella / Hard Disk Esterno
+  const [openModalCartella, setOpenModalCartella] = React.useState(false)
+  const [indicizzandoCartella, setIndicizzandoCartella] = React.useState(false)
+  const [formCartella, setFormCartella] = React.useState({
+    percorsoCartella: '',
+    categoria: 'Lavoro & Previdenza',
+    fonte: 'Hard Disk Normativa Studio',
+  })
+  const [esitoCartella, setEsitoCartella] = React.useState<any>(null)
   const [formManuale, setFormManuale] = React.useState({
     titolo: '',
     descrizione: '',
@@ -288,6 +297,32 @@ export default function AgentiIaPage() {
       setDocVisualizzato(json.documento)
     } catch (err: any) {
       toast({ title: 'Errore lettura documento', description: err.message, variant: 'destructive' })
+    }
+  }
+
+  const handleIndicizzaCartella = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    if (!formCartella.percorsoCartella.trim()) {
+      toast({ title: 'Inserisci il percorso della cartella o hard disk esterno', variant: 'destructive' })
+      return
+    }
+    setIndicizzandoCartella(true)
+    setEsitoCartella(null)
+    try {
+      const res = await fetch('/api/agenti-ia/documenti/indicizza-cartella', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formCartella),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      setEsitoCartella(json)
+      toast({ title: '✅ Indicizzazione completata!', description: json.messaggio })
+      caricaManuali()
+    } catch (err: any) {
+      toast({ title: 'Errore indicizzazione cartella', description: err.message, variant: 'destructive' })
+    } finally {
+      setIndicizzandoCartella(false)
     }
   }
 
@@ -661,13 +696,27 @@ export default function AgentiIaPage() {
                     Carica i manuali fiscali, guide CGN, circolari dell&apos;Agenzia delle Entrate e note interne in formato PDF. L&apos;IA li memorizza, li cita nelle risposte e li utilizza per verificare la regolarità delle registrazioni.
                   </CardDescription>
                 </div>
-                <Button
-                  size="sm"
-                  onClick={() => setOpenModalCaricaManuale(true)}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
-                >
-                  <Upload className="h-3.5 w-3.5 mr-1.5" /> Carica Manuale PDF
-                </Button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEsitoCartella(null)
+                      setOpenModalCartella(true)
+                    }}
+                    className="border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold"
+                    title="Scansiona e indicizza tutti i PDF/TXT presenti su una cartella o hard disk esterno"
+                  >
+                    <FileUp className="h-3.5 w-3.5 mr-1.5" /> Indicizza Hard Disk / Cartella
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => setOpenModalCaricaManuale(true)}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                  >
+                    <Upload className="h-3.5 w-3.5 mr-1.5" /> Carica Manuale PDF
+                  </Button>
+                </div>
               </div>
 
               {/* Barra di ricerca rapida nella biblioteca */}
@@ -1352,6 +1401,85 @@ export default function AgentiIaPage() {
               </Button>
             </div>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* ─────────────────────────────────────────────────────────────
+          MODAL: INDICIZZA CARTELLA / HARD DISK ESTERNO
+         ───────────────────────────────────────────────────────────── */}
+      <Dialog open={openModalCartella} onOpenChange={setOpenModalCartella}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-emerald-900 text-base">
+              <FileUp className="h-5 w-5 text-emerald-600" />
+              Indicizza Cartella o Hard Disk Esterno (PDF &amp; TXT)
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Collega l&apos;hard disk esterno del tuo PC e incolla qui il percorso della cartella con i tuoi CCNL, circolari, formulari e manuali. L&apos;IA scansionerà ricorsivamente tutti i PDF e li memorizzerà nel database locale dello studio.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleIndicizzaCartella} className="space-y-3 py-2 text-xs">
+            <div className="space-y-1">
+              <Label>Percorso Cartella / Hard Disk Esterno *</Label>
+              <Input
+                placeholder="Ubuntu: /media/antonio/DISCO/Normativa  ·  Windows: E:\Normativa_Paghe"
+                value={formCartella.percorsoCartella}
+                onChange={(e) => setFormCartella({ ...formCartella, percorsoCartella: e.target.value })}
+                className="text-xs font-mono bg-white"
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Categoria Archivio</Label>
+                <Select value={formCartella.categoria} onValueChange={(v) => setFormCartella({ ...formCartella, categoria: v })}>
+                  <SelectTrigger className="text-xs bg-white"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Lavoro & Previdenza">Lavoro, Paghe, CCNL &amp; Malattia</SelectItem>
+                    <SelectItem value="Formulari & Fac-Simili Paghe">Formulari &amp; Fac-Simili Paghe</SelectItem>
+                    <SelectItem value="IVA & Fatturazione">IVA &amp; Fatturazione</SelectItem>
+                    <SelectItem value="Imposte Dirette & Redditi">Imposte Dirette &amp; Redditi</SelectItem>
+                    <SelectItem value="Bilancio & Contabilità">Bilancio &amp; Contabilità</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Nome Archivio / Fonte</Label>
+                <Input
+                  value={formCartella.fonte}
+                  onChange={(e) => setFormCartella({ ...formCartella, fonte: e.target.value })}
+                  className="text-xs bg-white"
+                />
+              </div>
+            </div>
+
+            {esitoCartella && (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-1">
+                <p className="font-bold">{esitoCartella.messaggio}</p>
+                {esitoCartella.dettagli?.length > 0 && (
+                  <div className="max-h-32 overflow-y-auto text-[11px] space-y-0.5 pt-1">
+                    {esitoCartella.dettagli.map((d: any, i: number) => (
+                      <div key={i}>• <strong>{d.file}</strong>: {d.stato}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={() => setOpenModalCartella(false)}>
+                Chiudi
+              </Button>
+              <Button
+                type="submit"
+                disabled={indicizzandoCartella}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              >
+                {indicizzandoCartella ? 'Scansione & Indicizzazione in corso...' : 'Avvia Indicizzazione Cartella'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

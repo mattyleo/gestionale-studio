@@ -164,6 +164,14 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
     motore: string
   } | null>(null)
 
+  // Modale Verifica Busta Paga (Cedolino PDF) con IA + Normativa/Hard Disk
+  const [openVerificaBusta, setOpenVerificaBusta] = React.useState(false)
+  const [bustaEmployeeId, setBustaEmployeeId] = React.useState('')
+  const [bustaFile, setBustaFile] = React.useState<File | null>(null)
+  const [bustaQuesito, setBustaQuesito] = React.useState('')
+  const [verificandoBusta, setVerificandoBusta] = React.useState(false)
+  const [risultatoBusta, setRisultatoBusta] = React.useState<any>(null)
+
   const caricaDati = React.useCallback(async () => {
     setLoading(true)
     try {
@@ -618,6 +626,35 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
     win.document.close()
   }
 
+  const handleVerificaBustaPaga = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    if (!bustaFile) {
+      toast({ title: 'Seleziona il PDF della busta paga', variant: 'destructive' })
+      return
+    }
+    setVerificandoBusta(true)
+    setRisultatoBusta(null)
+    try {
+      const fd = new FormData()
+      fd.append('file', bustaFile)
+      if (bustaEmployeeId) fd.append('employeeId', bustaEmployeeId)
+      if (bustaQuesito.trim()) fd.append('quesito', bustaQuesito.trim())
+
+      const res = await fetch(`/api/aziende/${aziendaId}/dipendenti/verifica-busta`, {
+        method: 'POST',
+        body: fd,
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      setRisultatoBusta(json)
+      toast({ title: '✅ Analisi busta paga completata' })
+    } catch (err: any) {
+      toast({ title: 'Errore verifica busta paga', description: err.message, variant: 'destructive' })
+    } finally {
+      setVerificandoBusta(false)
+    }
+  }
+
   const dipendenti = dati?.dipendenti || []
   const scadenzeInEvidenza = dati?.scadenzeInEvidenza || []
 
@@ -687,6 +724,22 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                 className="h-8 text-xs"
               >
                 <RefreshCw className="h-3.5 w-3.5 mr-1" /> Aggiorna
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setRisultatoBusta(null)
+                  setBustaFile(null)
+                  setBustaEmployeeId(dipendenti[0]?.id || '')
+                  setOpenVerificaBusta(true)
+                }}
+                className="h-8 text-xs font-semibold border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100"
+                title="Carica una busta paga PDF per verificarne la correttezza rispetto alla scheda dipendente e alla normativa/CCNL dello studio"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-amber-600" />
+                Verifica Busta Paga IA
               </Button>
               <Button
                 type="button"
@@ -1520,6 +1573,141 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
               </Button>
             )}
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─────────────────────────────────────────────────────────────
+          MODAL 6: VERIFICA BUSTA PAGA PDF CON IA + NORMATIVA / HARD DISK
+         ───────────────────────────────────────────────────────────── */}
+      <Dialog open={openVerificaBusta} onOpenChange={setOpenVerificaBusta}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-950">
+              <ShieldCheck className="h-5 w-5 text-amber-600" />
+              Verifica Busta Paga (Cedolino PDF) con Agente IA &amp; Normativa Studio
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Carica la busta paga in PDF. L&apos;Agente controlla la coerenza con la scheda dipendente, rileva malattia/assenze/straordinari/contributi e consulta automaticamente i CCNL e la normativa indicizzata dal tuo archivio.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleVerificaBustaPaga} className="space-y-4 py-2 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-amber-50/50 rounded-lg border border-amber-200">
+              <div className="space-y-1">
+                <Label>Dipendente (opzionale per controllo incrociato)</Label>
+                <Select value={bustaEmployeeId} onValueChange={setBustaEmployeeId}>
+                  <SelectTrigger className="bg-white text-xs h-8"><SelectValue placeholder="Seleziona dipendente..." /></SelectTrigger>
+                  <SelectContent>
+                    {dipendenti.map((d: any) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.cognome} {d.nome} ({d.ccnl || d.codiceFiscale})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>File PDF Busta Paga (Cedolino) *</Label>
+                <input
+                  type="file"
+                  accept=".pdf"
+                  onChange={(e) => setBustaFile(e.target.files?.[0] || null)}
+                  className="text-xs file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-amber-600 file:text-white hover:file:bg-amber-700 cursor-pointer"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label>Controllo Specifico (opzionale — es. malattia, carenza, straordinari, TFR)</Label>
+              <Input
+                value={bustaQuesito}
+                onChange={(e) => setBustaQuesito(e.target.value)}
+                placeholder="es. Verifica se l'indennità di malattia e i giorni di carenza rispettano il CCNL..."
+                className="text-xs bg-white"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                type="submit"
+                size="sm"
+                disabled={verificandoBusta || !bustaFile}
+                className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+              >
+                <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+                {verificandoBusta ? 'Analisi cedolino e normativa in corso...' : 'Avvia Verifica Busta Paga'}
+              </Button>
+            </div>
+
+            {risultatoBusta && (
+              <div className="space-y-3 pt-2 border-t">
+                <div
+                  className={`p-3.5 rounded-lg border ${
+                    risultatoBusta.statoGlobale === 'CONFORME'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      : risultatoBusta.statoGlobale === 'ANOMALIE'
+                      ? 'bg-red-50 border-red-200 text-red-950'
+                      : 'bg-amber-50 border-amber-200 text-amber-950'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-bold text-sm">
+                      Esito Verifica: {risultatoBusta.statoGlobale}
+                    </span>
+                    <span className="text-[10px] opacity-75">Motore: {risultatoBusta.motore}</span>
+                  </div>
+                  <p className="whitespace-pre-line leading-relaxed">{risultatoBusta.parereIa}</p>
+                </div>
+
+                {risultatoBusta.rilievi?.length > 0 && (
+                  <div className="space-y-1.5">
+                    <h5 className="font-bold text-gray-700 uppercase text-[11px]">Controlli Eseguiti sul Cedolino</h5>
+                    {risultatoBusta.rilievi.map((r: any, idx: number) => (
+                      <div key={idx} className="p-2.5 rounded border bg-white flex items-start gap-2">
+                        <Badge
+                          className={
+                            r.esito === 'OK'
+                              ? 'bg-emerald-100 text-emerald-800 text-[10px]'
+                              : r.esito === 'ERRORE'
+                              ? 'bg-red-600 text-white text-[10px]'
+                              : 'bg-amber-100 text-amber-900 text-[10px]'
+                          }
+                        >
+                          {r.esito}
+                        </Badge>
+                        <div>
+                          <span className="font-bold text-gray-900 block">{r.titolo}</span>
+                          <span className="text-gray-600">{r.dettaglio}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {risultatoBusta.riferimentiNormativi?.length > 0 && (
+                  <div className="space-y-1.5">
+                    <h5 className="font-bold text-emerald-900 uppercase text-[11px]">
+                      📚 Estratti Trovati nella Normativa / Hard Disk dello Studio
+                    </h5>
+                    {risultatoBusta.riferimentiNormativi.map((n: any, idx: number) => (
+                      <div key={idx} className="p-2.5 rounded border border-emerald-200 bg-emerald-50/40 space-y-1">
+                        <div className="font-bold text-emerald-950">
+                          {n.titolo} <span className="font-normal text-emerald-700">({n.fonte})</span>
+                        </div>
+                        <p className="text-[11px] text-gray-700 italic">«...{n.estratto}...»</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={() => setOpenVerificaBusta(false)}>
+                Chiudi
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>
