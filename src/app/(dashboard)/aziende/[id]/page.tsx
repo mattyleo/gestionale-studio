@@ -4,9 +4,10 @@
 import * as React from 'react'
 import { useParams, useSearchParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Save, Loader2, RefreshCw, FileText, CheckCircle2, Clock, AlertCircle, Plus, Pencil, Trash2, ShieldCheck, FileDown, AlertTriangle, Sparkles, Printer, BookOpen, Bot } from 'lucide-react'
+import { ArrowLeft, Save, Loader2, RefreshCw, FileText, CheckCircle2, Clock, AlertCircle, Plus, Pencil, Trash2, ShieldCheck, FileDown, AlertTriangle, Sparkles, Printer, BookOpen, Bot, Users } from 'lucide-react'
 import { AntiriciclaggioDettaglioModal } from '@/components/antiriciclaggio/AntiriciclaggioDettaglioModal'
 import { AziendaContabilitaTab } from '@/components/contabilita/AziendaContabilitaTab'
+import { AziendaPagheTab } from '@/components/paghe/AziendaPagheTab'
 import { analizzaFiscaleCliente, LISTA_ATECO_COMUNI } from '@/lib/fiscal-intelligence'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -492,6 +493,12 @@ export default function AziendaDettaglioPage() {
               <BookOpen className="h-4 w-4 text-blue-600" /> Contabilità
             </TabsTrigger>
           )}
+          <TabsTrigger
+            value="paghe"
+            className="gap-1.5 font-semibold text-emerald-700 data-[state=active]:bg-emerald-50 data-[state=active]:text-emerald-800"
+          >
+            <Users className="h-4 w-4 text-emerald-600" /> Paghe &amp; Dipendenti
+          </TabsTrigger>
         </TabsList>
 
         {/* TAB: Anagrafica */}
@@ -1660,6 +1667,14 @@ export default function AziendaDettaglioPage() {
             />
           </TabsContent>
         )}
+
+        {/* TAB: Paghe & Dipendenti (Anagrafiche, Scadenze Tempo Determinato, XML UNILAV, Lettera Assunzione + Trasparenza + Privacy) */}
+        <TabsContent value="paghe">
+          <AziendaPagheTab
+            aziendaId={aziendaId}
+            aziendaNome={azienda?.ragioneSociale || form.ragioneSociale}
+          />
+        </TabsContent>
       </Tabs>
 
       {/* ─────────────────────────────────────────────────────────────

@@ -196,6 +196,72 @@ export async function assureDbSchemaAligned() {
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "studio_knowledge_documents_categoria_idx" ON "studio_knowledge_documents"("categoria")`)
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "studio_knowledge_documents_attivo_idx" ON "studio_knowledge_documents"("attivo")`)
 
+    // 9. Tabella company_employees (Modulo Paghe, Dipendenti, Scadenze e UNILAV)
+    await executeSingleStatement(`
+      CREATE TABLE IF NOT EXISTS "company_employees" (
+        "id" TEXT PRIMARY KEY,
+        "companyId" TEXT NOT NULL,
+        "cognome" TEXT NOT NULL,
+        "nome" TEXT NOT NULL,
+        "codiceFiscale" TEXT NOT NULL,
+        "sesso" TEXT,
+        "dataNascita" DATE,
+        "luogoNascita" TEXT,
+        "provinciaNascita" TEXT,
+        "cittadinanza" TEXT DEFAULT 'ITALIANA',
+        "indirizzo" TEXT,
+        "cap" TEXT,
+        "comune" TEXT,
+        "provincia" TEXT,
+        "email" TEXT,
+        "telefono" TEXT,
+        "iban" TEXT,
+        "stato" TEXT NOT NULL DEFAULT 'ATTIVO',
+        "tipoContratto" TEXT NOT NULL DEFAULT 'TEMPO_INDETERMINATO',
+        "dataAssunzione" DATE NOT NULL,
+        "dataScadenzaContratto" DATE,
+        "dataCessazione" DATE,
+        "orarioTipo" TEXT NOT NULL DEFAULT 'TEMPO_PIENO',
+        "oreSettimanali" DECIMAL(5, 2),
+        "percentualePartTime" DECIMAL(5, 2),
+        "ccnl" TEXT,
+        "livelloInquadramento" TEXT,
+        "qualificaMansione" TEXT,
+        "codiceQualificaIstat" TEXT,
+        "sedeLavoro" TEXT,
+        "retribuzioneLordaMensile" DECIMAL(12, 2),
+        "ralAnnua" DECIMAL(12, 2),
+        "periodoProva" TEXT,
+        "noteRetribuzione" TEXT,
+        "codiceUnilav" TEXT,
+        "tipoComunicazioneUnilav" TEXT,
+        "dataInvioUnilav" DATE,
+        "xmlUnilavOriginale" TEXT,
+        "note" TEXT,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "company_employees_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE CASCADE ON UPDATE CASCADE
+      )
+    `)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_employees_companyId_idx" ON "company_employees"("companyId")`)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_employees_codiceFiscale_idx" ON "company_employees"("codiceFiscale")`)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_employees_dataScadenzaContratto_idx" ON "company_employees"("dataScadenzaContratto")`)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_employees_stato_idx" ON "company_employees"("stato")`)
+
+    // 10. Tabella studio_payroll_templates (Modelli Lettera Assunzione, Trasparenza e Privacy Dipendente)
+    await executeSingleStatement(`
+      CREATE TABLE IF NOT EXISTS "studio_payroll_templates" (
+        "id" TEXT PRIMARY KEY,
+        "codice" TEXT NOT NULL UNIQUE,
+        "titolo" TEXT NOT NULL,
+        "descrizione" TEXT,
+        "contenuto" TEXT NOT NULL,
+        "allegaAutomaticamente" BOOLEAN NOT NULL DEFAULT true,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `)
+
     isAligned = true
   } catch (err: any) {
     console.warn('Avviso allineamento schema runtime saltato o già presente:', err?.message)

@@ -242,6 +242,7 @@ model Company {
   historySnapshots CompanyHistorySnapshot[]
   documents        CompanyDocument[]
   accountingEntries CompanyAccountingEntry[]
+  employees        CompanyEmployee[]
 
   @@index([ragioneSociale])
   @@index([codiceFiscale])
@@ -827,4 +828,79 @@ model PurchaseInvoice {
   @@index([supplierId])
   @@index([dataDocumento])
   @@map("purchase_invoices")
+}
+
+// ─────────────────────────────────────────────
+// MODULO PAGHE & DIPENDENTI (Schede Dipendenti, Scadenze, Import XML UNILAV)
+// ─────────────────────────────────────────────
+
+model CompanyEmployee {
+  id                      String    @id @default(cuid())
+  companyId               String
+  cognome                 String
+  nome                    String
+  codiceFiscale           String
+  sesso                   String?   // "M" | "F"
+  dataNascita             DateTime? @db.Date
+  luogoNascita            String?
+  provinciaNascita        String?
+  cittadinanza            String?   @default("ITALIANA")
+  indirizzo               String?
+  cap                     String?
+  comune                  String?
+  provincia               String?
+  email                   String?
+  telefono                String?
+  iban                    String?
+
+  // Rapporto di lavoro
+  stato                   String    @default("ATTIVO") // "ATTIVO" | "CESSATO" | "SOSPESO"
+  tipoContratto           String    @default("TEMPO_INDETERMINATO") // "TEMPO_INDETERMINATO" | "TEMPO_DETERMINATO" | "APPRENDISTATO" | "INTERMITTENTE" | "TIROCINIO" | "COLLABORAZIONE"
+  dataAssunzione          DateTime  @db.Date
+  dataScadenzaContratto   DateTime? @db.Date
+  dataCessazione          DateTime? @db.Date
+  orarioTipo              String    @default("TEMPO_PIENO") // "TEMPO_PIENO" | "PART_TIME"
+  oreSettimanali          Decimal?  @db.Decimal(5, 2)
+  percentualePartTime     Decimal?  @db.Decimal(5, 2)
+  ccnl                    String?
+  livelloInquadramento    String?
+  qualificaMansione       String?
+  codiceQualificaIstat    String?
+  sedeLavoro              String?
+  retribuzioneLordaMensile Decimal? @db.Decimal(12, 2)
+  ralAnnua                Decimal?  @db.Decimal(12, 2)
+  periodoProva            String?
+  noteRetribuzione        String?   @db.Text
+
+  // Dati Comunicazione Obbligatoria XML UNILAV
+  codiceUnilav            String?
+  tipoComunicazioneUnilav String?   // "ASSUNZIONE" | "PROROGA" | "TRASFORMAZIONE" | "CESSAZIONE"
+  dataInvioUnilav         DateTime? @db.Date
+  xmlUnilavOriginale      String?   @db.Text
+  note                    String?   @db.Text
+
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  company                 Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([codiceFiscale])
+  @@index([dataScadenzaContratto])
+  @@index([stato])
+  @@map("company_employees")
+}
+
+// Modelli Documentali Paghe dello Studio (Lettera Assunzione, Trasparenza D.Lgs. 104/2022, Privacy Dipendente GDPR)
+model StudioPayrollTemplate {
+  id                    String   @id @default(cuid())
+  codice                String   @unique // "LETTERA_ASSUNZIONE" | "MODELLO_TRASPARENZA" | "PRIVACY_DIPENDENTE"
+  titolo                String
+  descrizione           String?
+  contenuto             String   @db.Text
+  allegaAutomaticamente Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@map("studio_payroll_templates")
 }
