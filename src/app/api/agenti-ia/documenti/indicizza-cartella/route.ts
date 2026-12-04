@@ -9,22 +9,11 @@ import { prisma } from '@/lib/prisma'
 import { assureDbSchemaAligned } from '@/lib/db-align'
 import fs from 'fs'
 import path from 'path'
+import { estraiTestoPulitoDaPdf } from '@/lib/pdf-text-extractor'
 
 async function estraiTestoPdf(buffer: Buffer): Promise<{ testo: string; numPagine: number }> {
-  try {
-    const { PDFParse } = require('pdf-parse')
-    const parser = new PDFParse(new Uint8Array(buffer))
-    const res = await parser.getText()
-    const testo = typeof res === 'string' ? res : (res?.text || '')
-    return {
-      testo: testo.trim(),
-      numPagine: res?.numpages || 1,
-    }
-  } catch (err: any) {
-    const raw = buffer.toString('utf8')
-    const clean = raw.replace(/[^\x20-\x7E\xA0-\xFF\n\r\t]/g, ' ').replace(/\s+/g, ' ').trim()
-    return { testo: clean.slice(0, 40000), numPagine: 1 }
-  }
+  const res = await estraiTestoPulitoDaPdf(buffer)
+  return { testo: res.testo, numPagine: res.numPagine }
 }
 
 function raccogliFileRicorsivo(dir: string, risultati: string[], maxFiles: number, depth = 0) {

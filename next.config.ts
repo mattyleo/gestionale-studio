@@ -4,6 +4,7 @@ import path from "path";
 const nextConfig: NextConfig = {
   // Impostazioni per la produzione
   poweredByHeader: false,
+  serverExternalPackages: ["pdf-parse", "pdfjs-dist"],
   turbopack: {},
   webpack: (config) => {
     config.resolve.alias = {

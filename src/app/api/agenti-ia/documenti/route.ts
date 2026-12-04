@@ -7,28 +7,12 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import path from 'path'
 import fs from 'fs'
+import { estraiTestoPulitoDaPdf, isTestoPdfCorrotto } from '@/lib/pdf-text-extractor'
 
-// Helper per estrazione testo da PDF con fallback
+// Helper per estrazione testo da PDF (usa pdftotext nativo su Ubuntu + pdf-parse esterno a webpack)
 async function estraiTestoDaPdf(buffer: Buffer): Promise<{ testo: string; numPagine: number }> {
-  try {
-    const { PDFParse } = require('pdf-parse')
-    const parser = new PDFParse(new Uint8Array(buffer))
-    const res = await parser.getText()
-    const testo = typeof res === 'string' ? res : (res?.text || '')
-    return {
-      testo: testo.trim(),
-      numPagine: res?.numpages || 1,
-    }
-  } catch (err: any) {
-    console.warn('Avviso estrazione PDF con pdf-parse:', err.message)
-    // Fallback pulito: estrazione stream/stringhe
-    const raw = buffer.toString('utf8')
-    const cleanText = raw.replace(/[^\x20-\x7E\xA0-\xFF\n\r\t]/g, ' ').replace(/\s+/g, ' ').trim()
-    return {
-      testo: cleanText.length > 100 ? cleanText.slice(0, 50000) : 'Testo non estratto direttamente dal PDF binario.',
-      numPagine: 1,
-    }
-  }
+  const res = await estraiTestoPulitoDaPdf(buffer)
+  return { testo: res.testo, numPagine: res.numPagine }
 }
 
 export async function GET(request: Request) {
@@ -109,9 +93,33 @@ export async function GET(request: Request) {
     ]
 
     const esistenti = await prisma.studioKnowledgeDocument.findMany({
-      select: { nomeFile: true },
+      select: { id: true, nomeFile: true, testoEstratto: true },
     })
     const nomiEsistenti = new Set(esistenti.map((d) => d.nomeFile))
+
+    // Auto-riparazione: se qualche documento in DB ha testo binario "%PDF-..." corrotto, ri-estrailo pulito dal file su disco!
+    const uploadsDir = path.join(process.cwd(), 'uploads', 'manuali-ia')
+    const filesInUploads = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : []
+    for (const doc of esistenti) {
+      if (isTestoPdfCorrotto(doc.testoEstratto) && doc.nomeFile.toLowerCase().endsWith('.pdf')) {
+        const matchFile =
+          filesInUploads.find((f) => f === doc.nomeFile) ||
+          filesInUploads.find((f) => f.endsWith(`_${doc.nomeFile.replace(/[^a-zA-Z0-9._-]/g, '_')}`)) ||
+          filesInUploads.find((f) => f.toLowerCase().endsWith(doc.nomeFile.toLowerCase()))
+        if (matchFile) {
+          try {
+            const buf = fs.readFileSync(path.join(uploadsDir, matchFile))
+            const estr = await estraiTestoPulitoDaPdf(buf)
+            await prisma.studioKnowledgeDocument.update({
+              where: { id: doc.id },
+              data: { testoEstratto: estr.testo, pagineConteggio: estr.numPagine },
+            })
+          } catch (repErr: any) {
+            console.warn(`Auto-riparazione ${doc.nomeFile} saltata:`, repErr?.message)
+          }
+        }
+      }
+    }
 
     for (const m of manualiPredefiniti) {
       if (nomiEsistenti.has(m.nomeFile)) continue

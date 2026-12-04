@@ -190,6 +190,8 @@ export async function cercaNellaNormativaStudio(
     for (const d of docs) {
       const testo = d.testoEstratto || ''
       if (!testo) continue
+      // Salta eventuali documenti con testo binario PDF corrotto (verranno riparati automaticamente)
+      if (testo.trimStart().startsWith('%PDF-')) continue
       const testoLower = testo.toLowerCase()
       const titoloLower = (d.titolo || '').toLowerCase()
 

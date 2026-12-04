@@ -10,6 +10,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { assureDbSchemaAligned } from '@/lib/db-align'
 import { cercaNellaNormativaStudio } from '@/lib/ai/local-agent-hub'
+import { estraiTestoPulitoDaPdf } from '@/lib/pdf-text-extractor'
 
 interface RilievoBusta {
   esito: 'OK' | 'ATTENZIONE' | 'ERRORE'
@@ -18,18 +19,8 @@ interface RilievoBusta {
 }
 
 async function estraiTestoCedolino(buffer: Buffer): Promise<string> {
-  try {
-    const { PDFParse } = require('pdf-parse')
-    const parser = new PDFParse(new Uint8Array(buffer))
-    const res = await parser.getText()
-    return (typeof res === 'string' ? res : res?.text || '').trim()
-  } catch {
-    return buffer
-      .toString('utf8')
-      .replace(/[^\x20-\x7E\xA0-\xFF\n\r\t]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-  }
+  const res = await estraiTestoPulitoDaPdf(buffer)
+  return res.testo
 }
 
 export async function POST(
