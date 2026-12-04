@@ -116,6 +116,10 @@ while true; do
         echo ""
     fi
 
+    # Libera la porta 3000 da eventuali vecchie istanze rimaste attive
+    fuser -k 3000/tcp >/dev/null 2>&1 || pkill -f "next-server" >/dev/null 2>&1 || true
+    sleep 1
+
     echo "[INFO] Avvio server Gestionale Studio in produzione..."
     if [ -f ".next/standalone/server.js" ]; then
         NODE_ENV=production node .next/standalone/server.js
