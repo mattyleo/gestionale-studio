@@ -93,8 +93,8 @@ echo ""
 # ─────────────────────────────────────────────────────────────
 while true; do
     # Verifica che le dipendenze di build esistano
-    if [ ! -d "node_modules/@tailwindcss/postcss" ]; then
-        echo "[INFO] Moduli di compilazione mancanti. Installazione in corso..."
+    if [ ! -d "node_modules/@tailwindcss/postcss" ] || [ ! -d "node_modules/typescript" ] || [ ! -d "node_modules/pdf-parse" ]; then
+        echo "[INFO] Moduli di compilazione o dipendenze mancanti. Installazione in corso..."
         npm install --include=dev
     fi
 
@@ -108,6 +108,7 @@ while true; do
     if [ ! -d ".next" ] || [ ! -f ".next/BUILD_ID" ] || [ "$CURRENT_COMMIT" != "$LAST_BUILT_COMMIT" ]; then
         echo ""
         echo "[INFO] Aggiornamento codice rilevato (commit: $CURRENT_COMMIT). Compilazione in corso..."
+        npx prisma generate >/dev/null 2>&1 || true
         npm run build
         mkdir -p .next
         echo "$CURRENT_COMMIT" > .next/last_built_commit 2>/dev/null || true
