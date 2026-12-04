@@ -1041,6 +1041,7 @@ export default function AgentiIaPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="Formulari & Fac-Simili Paghe">Formulari &amp; Fac-Simili Paghe / Lavoro</SelectItem>
                     <SelectItem value="IVA & Fatturazione">IVA &amp; Fatturazione Elettronica</SelectItem>
                     <SelectItem value="Imposte Dirette & Redditi">Imposte Dirette &amp; Dichiarativi</SelectItem>
                     <SelectItem value="Deleghe F24 & Tributi">Deleghe F24 &amp; Riscossione</SelectItem>

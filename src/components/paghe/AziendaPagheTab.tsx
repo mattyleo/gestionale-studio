@@ -24,6 +24,7 @@ import {
   Briefcase,
   ShieldCheck,
   FileCheck2,
+  Sparkles,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -145,6 +146,23 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
   const [editorTitolo, setEditorTitolo] = React.useState('')
   const [editorAllegaAuto, setEditorAllegaAuto] = React.useState(true)
   const [salvandoModello, setSalvandoModello] = React.useState(false)
+
+  // Modale Autocompilazione da Formulario IA (Biblioteca Studio)
+  const [openFormularioIa, setOpenFormularioIa] = React.useState(false)
+  const [formulariDisponibili, setFormulariDisponibili] = React.useState<any[]>([])
+  const [formAutoIa, setFormAutoIa] = React.useState({
+    employeeId: '',
+    documentId: 'AUTO',
+    richiesta: 'Lettera di proroga contratto a tempo determinato',
+    istruzioniExtra: '',
+  })
+  const [compilandoIa, setCompilandoIa] = React.useState(false)
+  const [risultatoAutoIa, setRisultatoAutoIa] = React.useState<{
+    titolo: string
+    testo: string
+    fonte: string
+    motore: string
+  } | null>(null)
 
   const caricaDati = React.useCallback(async () => {
     setLoading(true)
@@ -498,6 +516,108 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
     }
   }
 
+  // Apertura Autocompilazione da Formulario IA
+  const apriFormularioIa = async (empId?: string) => {
+    setRisultatoAutoIa(null)
+    setFormAutoIa((prev) => ({
+      ...prev,
+      employeeId: empId || dipendenti[0]?.id || '',
+    }))
+    setOpenFormularioIa(true)
+    try {
+      const res = await fetch('/api/agenti-ia/documenti')
+      const json = await res.json()
+      if (res.ok && json.documenti) {
+        setFormulariDisponibili(json.documenti)
+      }
+    } catch {
+      // ignora
+    }
+  }
+
+  const handleCompilaDaFormularioIa = async () => {
+    if (!formAutoIa.employeeId) {
+      toast({ title: 'Seleziona un dipendente', variant: 'destructive' })
+      return
+    }
+    setCompilandoIa(true)
+    try {
+      const res = await fetch('/api/agenti-ia/autocompila', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyId: aziendaId,
+          employeeId: formAutoIa.employeeId,
+          documentId: formAutoIa.documentId,
+          richiesta: formAutoIa.richiesta,
+          istruzioniExtra: formAutoIa.istruzioniExtra,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      setRisultatoAutoIa({
+        titolo: json.titoloDocumento,
+        testo: json.testoCompilato,
+        fonte: json.fonteFormulario,
+        motore: json.motore,
+      })
+      toast({ title: '✨ Lettera autocompilata dal formulario!', description: `Fonte: ${json.fonteFormulario}` })
+    } catch (e: any) {
+      toast({ title: 'Errore autocompilazione IA', description: e.message, variant: 'destructive' })
+    } finally {
+      setCompilandoIa(false)
+    }
+  }
+
+  const handleStampaLetteraIa = () => {
+    if (!risultatoAutoIa?.testo) return
+    const dip = dipendenti.find((d: any) => d.id === formAutoIa.employeeId)
+    const escapeHtml = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>')
+
+    const win = window.open('', '_blank')
+    if (!win) return
+    win.document.write(`
+      <!DOCTYPE html>
+      <html lang="it">
+      <head>
+        <meta charset="utf-8" />
+        <title>${risultatoAutoIa.titolo} — ${dip ? `${dip.cognome} ${dip.nome}` : aziendaNome}</title>
+        <style>
+          @page { size: A4; margin: 18mm 18mm; }
+          body { font-family: "Segoe UI", Arial, sans-serif; font-size: 11pt; line-height: 1.55; color: #111827; padding: 20px; }
+          .page { max-width: 780px; margin: 0 auto; }
+          .header { border-bottom: 2px solid #1e3a8a; padding-bottom: 10px; margin-bottom: 18px; }
+          .header h2 { margin: 0; font-size: 14pt; color: #1e3a8a; }
+          .header p { margin: 2px 0 0 0; font-size: 9pt; color: #4b5563; }
+          .firme { display: flex; justify-content: space-between; gap: 40px; margin-top: 40px; page-break-inside: avoid; }
+          .firma-box { flex: 1; }
+          .firma-line { border-top: 1px solid #374151; margin-top: 40px; }
+          @media print { .no-print { display: none; } body { padding: 0; } }
+        </style>
+      </head>
+      <body>
+        <div class="no-print" style="background:#eef2ff;border:1px solid #c7d2fe;padding:10px 14px;border-radius:8px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:12px;color:#312e81;font-weight:600;">Documento autocompilato da: ${risultatoAutoIa.fonte}</span>
+          <button onclick="window.print()" style="background:#4338ca;color:#fff;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;">Stampa / Salva PDF</button>
+        </div>
+        <div class="page">
+          <div class="header">
+            <h2>${dati?.azienda?.ragioneSociale || aziendaNome}</h2>
+            <p>P.IVA: ${dati?.azienda?.partitaIva || '—'} · C.F.: ${dati?.azienda?.codiceFiscale || '—'} · ${dati?.azienda?.comune || ''}</p>
+          </div>
+          <div>${escapeHtml(risultatoAutoIa.testo)}</div>
+          <div class="firme">
+            <div class="firma-box"><strong>Il Datore di Lavoro</strong><div class="firma-line"></div></div>
+            <div class="firma-box"><strong>Per ricevuta e accettazione — Il Lavoratore</strong><div class="firma-line"></div></div>
+          </div>
+        </div>
+      </body>
+      </html>
+    `)
+    win.document.close()
+  }
+
   const dipendenti = dati?.dipendenti || []
   const scadenzeInEvidenza = dati?.scadenzeInEvidenza || []
 
@@ -567,6 +687,18 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                 className="h-8 text-xs"
               >
                 <RefreshCw className="h-3.5 w-3.5 mr-1" /> Aggiorna
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => apriFormularioIa()}
+                disabled={dipendenti.length === 0}
+                className="h-8 text-xs font-semibold border-purple-300 text-purple-800 bg-purple-50 hover:bg-purple-100"
+                title="Usa un formulario caricato nella Biblioteca IA dello studio per autocompilare una lettera con i dati del dipendente"
+              >
+                <Sparkles className="h-3.5 w-3.5 mr-1.5 text-purple-600" />
+                Compila da Formulario IA
               </Button>
               <Button
                 type="button"
@@ -1251,6 +1383,142 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
             >
               {salvandoModello ? 'Salvataggio...' : 'Salva Modello Studio'}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─────────────────────────────────────────────────────────────
+          MODAL 5: AUTOCOMPILAZIONE LETTERE DA FORMULARIO IA DELLO STUDIO
+         ───────────────────────────────────────────────────────────── */}
+      <Dialog open={openFormularioIa} onOpenChange={setOpenFormularioIa}>
+        <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-purple-900">
+              <Sparkles className="h-5 w-5 text-purple-600" />
+              Autocompilazione Lettere da Formulario dello Studio (IA Locale)
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              L&apos;Agente IA legge il tuo formulario caricato nella Biblioteca (Agenti IA &amp; Fiscale → Biblioteca Normativa &amp; Formulari), prende automaticamente tutti i dati di {aziendaNome} e del dipendente scelto e compila la lettera pronta da stampare.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs flex-1 overflow-y-auto">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-purple-50/50 rounded-lg border border-purple-200">
+              <div className="space-y-1">
+                <Label>Dipendente di Riferimento *</Label>
+                <Select value={formAutoIa.employeeId} onValueChange={(v) => setFormAutoIa({ ...formAutoIa, employeeId: v })}>
+                  <SelectTrigger className="bg-white text-xs h-8"><SelectValue placeholder="Seleziona dipendente..." /></SelectTrigger>
+                  <SelectContent>
+                    {dipendenti.map((d: any) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.cognome} {d.nome} ({d.codiceFiscale})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label>Formulario / Documento nella Biblioteca IA</Label>
+                <Select value={formAutoIa.documentId} onValueChange={(v) => setFormAutoIa({ ...formAutoIa, documentId: v })}>
+                  <SelectTrigger className="bg-white text-xs h-8"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="AUTO">Ricerca Automatica in tutti i Formulari</SelectItem>
+                    {formulariDisponibili.map((doc: any) => (
+                      <SelectItem key={doc.id} value={doc.id}>
+                        {doc.titolo} ({doc.categoria})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Che lettera / atto vuoi estrarre e autocompilare dal formulario?</Label>
+              <Input
+                value={formAutoIa.richiesta}
+                onChange={(e) => setFormAutoIa({ ...formAutoIa, richiesta: e.target.value })}
+                placeholder="es. Lettera di proroga tempo determinato, Trasformazione a tempo indeterminato, Contestazione disciplinare..."
+                className="text-xs bg-white"
+              />
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {[
+                  'Lettera di proroga contratto a tempo determinato',
+                  'Trasformazione da tempo determinato a indeterminato',
+                  'Lettera di assunzione con patto di prova',
+                  'Accordo di lavoro agile / smart working',
+                  'Contestazione disciplinare',
+                ].map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    onClick={() => setFormAutoIa({ ...formAutoIa, richiesta: sug })}
+                    className="text-[11px] px-2 py-0.5 rounded-full bg-gray-100 hover:bg-purple-100 text-gray-700 border border-gray-200"
+                  >
+                    {sug}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label>Istruzioni / Dati Variabili Aggiuntivi (opzionale — es. nuova scadenza, superminimo)</Label>
+              <Input
+                value={formAutoIa.istruzioniExtra}
+                onChange={(e) => setFormAutoIa({ ...formAutoIa, istruzioniExtra: e.target.value })}
+                placeholder="es. Proroga fino al 31/12/2027 alle medesime condizioni retributive..."
+                className="text-xs bg-white"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleCompilaDaFormularioIa}
+                disabled={compilandoIa || !formAutoIa.employeeId}
+                className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold"
+              >
+                <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+                {compilandoIa ? 'Autocompilazione in corso...' : 'Compila Lettera Automaticamente'}
+              </Button>
+            </div>
+
+            {risultatoAutoIa && (
+              <div className="space-y-1.5 pt-2 border-t">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-purple-900">
+                    Anteprima Lettera Autocompilata (modificabile prima della stampa)
+                  </span>
+                  <span className="text-gray-400">
+                    Fonte: {risultatoAutoIa.fonte} · {risultatoAutoIa.motore}
+                  </span>
+                </div>
+                <textarea
+                  rows={12}
+                  value={risultatoAutoIa.testo}
+                  onChange={(e) => setRisultatoAutoIa({ ...risultatoAutoIa, testo: e.target.value })}
+                  className="w-full rounded-md border border-purple-200 p-3 font-mono text-[11px] leading-relaxed bg-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                />
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setOpenFormularioIa(false)}>
+              Chiudi
+            </Button>
+            {risultatoAutoIa && (
+              <Button
+                size="sm"
+                onClick={handleStampaLetteraIa}
+                className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              >
+                <Printer className="h-3.5 w-3.5 mr-1.5" />
+                Stampa / Salva PDF
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
