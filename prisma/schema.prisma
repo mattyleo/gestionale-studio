@@ -177,6 +177,7 @@ model Company {
   codiceCatastaleComune String?
   comuneDomicilio1Gennaio String?
   dataVariazioneResidenza DateTime?       @db.Date
+  storicoResidenze      Json?             // Array cronologico { dal, al, comune, provincia, regione, codiceRegioneF24, codiceCatastaleComune, indirizzo, cap }
   paese                 String            @default("IT")
   codiceDestinatarioSdi String?
   pec                   String?

@@ -115,6 +115,7 @@ export async function assureDbSchemaAligned() {
     await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "codiceCatastaleComune" TEXT`)
     await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "comuneDomicilio1Gennaio" TEXT`)
     await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "dataVariazioneResidenza" DATE`)
+    await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "storicoResidenze" JSONB`)
 
     // 6. Tabella company_accounting_entries (Prima Nota e Registrazioni)
     await executeSingleStatement(`

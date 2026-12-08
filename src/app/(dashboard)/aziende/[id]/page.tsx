@@ -70,6 +70,16 @@ export default function AziendaDettaglioPage() {
   // Autocomplete Comuni Italiani ANPR (auto-compila Provincia)
   const [comuniRisultati, setComuniRisultati] = React.useState<any[]>([])
   const [comuniDropdownOpen, setComuniDropdownOpen] = React.useState(false)
+  const [storicoResidenze, setStoricoResidenze] = React.useState<any[]>([])
+  const [nuovoStorico, setNuovoStorico] = React.useState({
+    dal: '',
+    al: '',
+    comune: '',
+    provincia: '',
+    regione: '',
+    codiceRegioneF24: '',
+    codiceCatastaleComune: '',
+  })
 
   const cercaComuniAnpr = React.useCallback(async (query: string) => {
     try {
@@ -268,6 +278,7 @@ export default function AziendaDettaglioPage() {
           ? datiAz.registriIva
           : { vendite: true, acquisti: true, corrispettivi: false, reverseCharge: false },
       })
+      setStoricoResidenze(Array.isArray(datiAz.storicoResidenze) ? datiAz.storicoResidenze : [])
     } catch (e: any) {
       toast({ title: 'Errore caricamento azienda', description: e.message, variant: 'destructive' })
     } finally {
@@ -326,6 +337,7 @@ export default function AziendaDettaglioPage() {
     try {
       const payload = {
         ...form,
+        storicoResidenze,
         emailAmministrativa: form.emailAmministrativa?.trim() || null,
         pec: form.pec?.trim() || null,
         telefono: form.telefono?.trim() || null,
@@ -782,6 +794,110 @@ export default function AziendaDettaglioPage() {
                     onChange={(e) => setForm({ ...form, dataVariazioneResidenza: e.target.value })}
                     className="bg-white text-xs"
                   />
+                </div>
+              </div>
+
+              {/* Cronologia Storica Residenze / Domicilio Fiscale (per IMU e Addizionali IRPEF a livello giornaliero) */}
+              <div className="p-3 rounded-lg bg-blue-50/40 border border-blue-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-blue-950">
+                      Storico Residenze &amp; Domicilio Fiscale (per IMU e Addizionali Regionali/Comunali)
+                    </h4>
+                    <p className="text-[11px] text-blue-800/80">
+                      Se modifichi il Comune o la Regione e salvi, il periodo precedente viene storicizzato automaticamente con data di fine. Puoi anche aggiungere periodi passati manualmente.
+                    </p>
+                  </div>
+                  <Badge variant="outline" className="bg-white text-blue-800 border-blue-300 text-[10px]">
+                    {storicoResidenze.length} periodi storicizzati
+                  </Badge>
+                </div>
+
+                {storicoResidenze.length > 0 && (
+                  <div className="bg-white rounded border divide-y text-xs">
+                    {storicoResidenze.map((sr: any, idx: number) => (
+                      <div key={idx} className="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[11px] font-bold text-blue-800">
+                            {sr.dal || '—'} → {sr.al || 'Oggi'}
+                          </span>
+                          <span className="font-semibold text-gray-900">
+                            {sr.comune} {sr.provincia ? `(${sr.provincia})` : ''}
+                          </span>
+                          {sr.regione && <span className="text-gray-600">• {sr.regione}</span>}
+                          {sr.codiceCatastaleComune && (
+                            <Badge variant="outline" className="font-mono text-[10px]">
+                              Cat: {sr.codiceCatastaleComune}
+                            </Badge>
+                          )}
+                          {sr.codiceRegioneF24 && (
+                            <Badge variant="outline" className="font-mono text-[10px]">
+                              F24 Reg: {sr.codiceRegioneF24}
+                            </Badge>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setStoricoResidenze((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-[11px] text-red-600 hover:underline"
+                        >
+                          Rimuovi
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end pt-1">
+                  <div>
+                    <Label className="text-[10px] text-gray-600">Dal</Label>
+                    <Input
+                      type="date"
+                      value={nuovoStorico.dal}
+                      onChange={(e) => setNuovoStorico({ ...nuovoStorico, dal: e.target.value })}
+                      className="h-7 text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-gray-600">Al</Label>
+                    <Input
+                      type="date"
+                      value={nuovoStorico.al}
+                      onChange={(e) => setNuovoStorico({ ...nuovoStorico, al: e.target.value })}
+                      className="h-7 text-xs bg-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label className="text-[10px] text-gray-600">Comune Precedente</Label>
+                    <Input
+                      placeholder="es. Bibbiano"
+                      value={nuovoStorico.comune}
+                      onChange={(e) => setNuovoStorico({ ...nuovoStorico, comune: e.target.value })}
+                      className="h-7 text-xs bg-white"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-gray-600">Prov / Cat.</Label>
+                    <Input
+                      placeholder="RE / A850"
+                      value={nuovoStorico.codiceCatastaleComune}
+                      onChange={(e) => setNuovoStorico({ ...nuovoStorico, codiceCatastaleComune: e.target.value.toUpperCase() })}
+                      className="h-7 text-xs font-mono bg-white"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs bg-white border-blue-300 text-blue-800 hover:bg-blue-50"
+                    onClick={() => {
+                      if (!nuovoStorico.comune.trim() || !nuovoStorico.dal) return
+                      setStoricoResidenze((prev) => [{ ...nuovoStorico }, ...prev])
+                      setNuovoStorico({ dal: '', al: '', comune: '', provincia: '', regione: '', codiceRegioneF24: '', codiceCatastaleComune: '' })
+                    }}
+                  >
+                    + Aggiungi
+                  </Button>
                 </div>
               </div>
 

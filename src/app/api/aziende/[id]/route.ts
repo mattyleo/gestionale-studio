@@ -23,6 +23,7 @@ const aggiornaAziendaSchema = z.object({
   codiceCatastaleComune: z.string().optional().nullable(),
   comuneDomicilio1Gennaio: z.string().optional().nullable(),
   dataVariazioneResidenza: z.string().or(z.date()).optional().nullable().transform(v => v ? new Date(v) : null),
+  storicoResidenze: z.any().optional().nullable(),
   paese: z.string().optional(),
   codiceDestinatarioSdi: z.string().optional().nullable(),
   pec: z.string().optional().nullable(),
@@ -182,6 +183,55 @@ export async function PUT(request: Request, { params: _params }: { params: Promi
           snapshot: aziendaCorrente as any,
         },
       })
+    }
+
+    // Storicizzazione automatica Residenza / Domicilio Fiscale se cambia Comune o Regione (per IMU e Addizionali IRPEF)
+    const vecchioComune = (aziendaCorrente.comune || '').trim().toUpperCase()
+    const nuovoComune = (dati.comune !== undefined ? dati.comune || '' : aziendaCorrente.comune || '').trim().toUpperCase()
+    const vecchiaRegione = (aziendaCorrente.regione || '').trim().toUpperCase()
+    const nuovaRegione = (dati.regione !== undefined ? dati.regione || '' : aziendaCorrente.regione || '').trim().toUpperCase()
+
+    const cambiatoComuneORegione =
+      Boolean(vecchioComune) &&
+      ((nuovoComune && nuovoComune !== vecchioComune) ||
+        (vecchiaRegione && nuovaRegione && nuovaRegione !== vecchiaRegione))
+
+    if (cambiatoComuneORegione) {
+      const storicoAttuale: any[] = Array.isArray(dati.storicoResidenze)
+        ? [...dati.storicoResidenze]
+        : Array.isArray((aziendaCorrente as any).storicoResidenze)
+        ? [...((aziendaCorrente as any).storicoResidenze as any[])]
+        : []
+
+      const dataVar = dati.dataVariazioneResidenza ? new Date(dati.dataVariazioneResidenza) : new Date()
+      const giornoPrima = new Date(dataVar.getTime() - 24 * 60 * 60 * 1000)
+      const alStr = giornoPrima.toISOString().split('T')[0]
+      const dalPrev = aziendaCorrente.dataVariazioneResidenza
+        ? new Date(aziendaCorrente.dataVariazioneResidenza).toISOString().split('T')[0]
+        : aziendaCorrente.dataInizioAttivita
+        ? new Date(aziendaCorrente.dataInizioAttivita).toISOString().split('T')[0]
+        : `${dataVar.getFullYear()}-01-01`
+
+      storicoAttuale.unshift({
+        dal: dalPrev,
+        al: alStr,
+        comune: aziendaCorrente.comune || '',
+        provincia: aziendaCorrente.provincia || '',
+        regione: (aziendaCorrente as any).regione || '',
+        codiceRegioneF24: (aziendaCorrente as any).codiceRegioneF24 || '',
+        codiceCatastaleComune: (aziendaCorrente as any).codiceCatastaleComune || '',
+        indirizzo: aziendaCorrente.indirizzo || '',
+        cap: aziendaCorrente.cap || '',
+        registratoIl: new Date().toISOString(),
+      })
+
+      dati.storicoResidenze = storicoAttuale
+      if (!dati.comuneDomicilio1Gennaio && !(aziendaCorrente as any).comuneDomicilio1Gennaio) {
+        dati.comuneDomicilio1Gennaio = aziendaCorrente.comune || null
+      }
+      if (!dati.dataVariazioneResidenza) {
+        dati.dataVariazioneResidenza = dataVar
+      }
     }
 
     const aziendaAggiornata = await prisma.company.update({
