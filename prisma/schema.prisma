@@ -872,6 +872,7 @@ model CompanyEmployee {
   tipoContratto           String    @default("TEMPO_INDETERMINATO") // "TEMPO_INDETERMINATO" | "TEMPO_DETERMINATO" | "APPRENDISTATO" | "INTERMITTENTE" | "TIROCINIO" | "COLLABORAZIONE"
   dataAssunzione          DateTime  @db.Date
   dataScadenzaContratto   DateTime? @db.Date
+  numeroProroghe          Int       @default(0) // Contatore proroghe Tempo Determinato (max 4 ex art. 21 D.Lgs. 81/2015)
   dataCessazione          DateTime? @db.Date
   orarioTipo              String    @default("TEMPO_PIENO") // "TEMPO_PIENO" | "PART_TIME"
   oreSettimanali          Decimal?  @db.Decimal(5, 2)

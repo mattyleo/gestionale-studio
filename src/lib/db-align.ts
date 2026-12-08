@@ -259,6 +259,7 @@ export async function assureDbSchemaAligned() {
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_employees_codiceFiscale_idx" ON "company_employees"("codiceFiscale")`)
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_employees_dataScadenzaContratto_idx" ON "company_employees"("dataScadenzaContratto")`)
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_employees_stato_idx" ON "company_employees"("stato")`)
+    await executeSingleStatement(`ALTER TABLE "company_employees" ADD COLUMN IF NOT EXISTS "numeroProroghe" INTEGER NOT NULL DEFAULT 0`)
 
     // 10. Tabella studio_payroll_templates (Modelli Lettera Assunzione, Trasparenza e Privacy Dipendente)
     await executeSingleStatement(`

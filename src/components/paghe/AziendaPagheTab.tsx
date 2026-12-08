@@ -89,6 +89,7 @@ const EMPTY_FORM = {
   tipoContratto: 'TEMPO_INDETERMINATO',
   dataAssunzione: new Date().toISOString().split('T')[0],
   dataScadenzaContratto: '',
+  numeroProroghe: '0',
   dataCessazione: '',
   orarioTipo: 'TEMPO_PIENO',
   oreSettimanali: '40',
@@ -235,6 +236,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
       tipoContratto: d.tipoContratto || 'TEMPO_INDETERMINATO',
       dataAssunzione: toInputDate(d.dataAssunzione),
       dataScadenzaContratto: toInputDate(d.dataScadenzaContratto),
+      numeroProroghe: String(d.numeroProroghe ?? 0),
       dataCessazione: toInputDate(d.dataCessazione),
       orarioTipo: d.orarioTipo || 'TEMPO_PIENO',
       oreSettimanali: d.oreSettimanali != null ? String(d.oreSettimanali) : '',
@@ -323,6 +325,9 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
     if (!unilavResult?.estratti) return
     const ex = unilavResult.estratti
     const existingId = unilavResult.dipendenteEsistente?.id || ''
+    const existingProroghe = Number(unilavResult.dipendenteEsistente?.numeroProroghe ?? 0)
+    const isProrogaUnilav = String(ex.tipoComunicazione || '').toUpperCase().includes('PROROG')
+    const prorogheCalcolate = isProrogaUnilav ? existingProroghe + 1 : existingProroghe
 
     setForm({
       ...EMPTY_FORM,
@@ -345,6 +350,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
       tipoContratto: ex.tipoContratto || 'TEMPO_INDETERMINATO',
       dataAssunzione: ex.dataAssunzione || new Date().toISOString().split('T')[0],
       dataScadenzaContratto: ex.dataScadenzaContratto || '',
+      numeroProroghe: String(prorogheCalcolate),
       dataCessazione: ex.dataCessazione || '',
       orarioTipo: ex.orarioTipo || 'TEMPO_PIENO',
       oreSettimanali: ex.oreSettimanali != null ? String(ex.oreSettimanali) : '40',
@@ -364,6 +370,49 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
 
     setOpenUnilav(false)
     setOpenScheda(true)
+
+    // Avvisi immediati da UNILAV: Apprendistato <= 9 dip. e Proroghe Tempo Determinato
+    const attivi = dati?.statistiche?.attivi ?? 0
+    if ((ex.tipoContratto || '').toUpperCase() === 'APPRENDISTATO' && attivi <= 9) {
+      toast({
+        title: '⚠️ Apprendista rilevato (Azienda ≤ 9 dipendenti)',
+        description:
+          'Aliquota INPS agevolata: 1° anno 1,5% → 2° anno 3% → dal 3° anno aliquota ordinaria apprendisti (10%). Il gestionale attiverà automaticamente gli alert in rosso prima di ogni cambio aliquota!',
+      })
+    }
+    if (isProrogaUnilav && prorogheCalcolate >= 4) {
+      toast({
+        title: `🚨 ATTENZIONE: Proroga ${prorogheCalcolate}/4 — Limite massimo raggiunto!`,
+        description:
+          'Ai sensi dell\'art. 21 D.Lgs. 81/2015 non sono ammesse ulteriori proroghe su questo contratto a tempo determinato.',
+        variant: 'destructive',
+      })
+    }
+  }
+
+  const handleIncrementaProroga = async (d: any) => {
+    const attuale = Number(d.numeroProroghe ?? 0)
+    const nuovo = Math.min(4, attuale + 1)
+    try {
+      const res = await fetch(`/api/aziende/${aziendaId}/dipendenti`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: d.id, numeroProroghe: nuovo }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      toast({
+        title: nuovo >= 4 ? '🚨 Proroghe esaurite (4/4)!' : `Proroga registrata (${nuovo}/4)`,
+        description:
+          nuovo >= 4
+            ? `${d.cognome} ${d.nome} ha raggiunto il limite massimo legale di 4 proroghe!`
+            : `Contatore proroghe aggiornato a ${nuovo}/4 per ${d.cognome} ${d.nome}.`,
+        variant: nuovo >= 4 ? 'destructive' : 'default',
+      })
+      await caricaDati()
+    } catch (e: any) {
+      toast({ title: 'Errore aggiornamento proroghe', description: e.message, variant: 'destructive' })
+    }
   }
 
   // Apertura generatore Lettera di Assunzione + Allegati automatici
@@ -729,7 +778,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
           <CardContent className="p-4 space-y-2">
             <div className="flex items-center gap-2 text-red-900 font-bold text-sm">
               <AlertTriangle className="h-5 w-5 text-red-600 shrink-0" />
-              ATTENZIONE — {scadenzeInEvidenza.length} {scadenzeInEvidenza.length === 1 ? 'Contratto in Scadenza o Scaduto' : 'Contratti in Scadenza o Scaduti'}
+              ATTENZIONE PAGHE — {scadenzeInEvidenza.length} {scadenzeInEvidenza.length === 1 ? 'Segnalazione Critica (Scadenze / Apprendisti / Proroghe)' : 'Segnalazioni Critiche (Scadenze / Apprendisti / Proroghe)'}
             </div>
             <div className="space-y-1.5">
               {scadenzeInEvidenza.map((d: any) => (
@@ -737,16 +786,30 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                   key={d.id}
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-white rounded-lg border border-red-200 text-xs"
                 >
-                  <div>
-                    <span className="font-bold text-gray-900">
-                      {d.cognome} {d.nome}
-                    </span>{' '}
-                    <Badge variant="outline" className="text-[10px] mx-1">
-                      {formatTipoContrattoLabel(d.tipoContratto)}
-                    </Badge>
-                    <span className={d.alertScadenza.livello === 'SCADUTO' || d.alertScadenza.livello === 'URGENTE' ? 'text-red-700 font-semibold' : 'text-amber-800 font-medium'}>
-                      {d.alertScadenza.messaggio}
-                    </span>
+                  <div className="space-y-1">
+                    <div>
+                      <span className="font-bold text-gray-900">
+                        {d.cognome} {d.nome}
+                      </span>{' '}
+                      <Badge variant="outline" className="text-[10px] mx-1">
+                        {formatTipoContrattoLabel(d.tipoContratto)}
+                      </Badge>
+                    </div>
+                    {d.alertScadenza?.messaggio && (
+                      <div className={d.alertScadenza.livello === 'SCADUTO' || d.alertScadenza.livello === 'URGENTE' ? 'text-red-700 font-semibold' : 'text-amber-800 font-medium'}>
+                        • {d.alertScadenza.messaggio}
+                      </div>
+                    )}
+                    {d.alertApprendista?.livello === 'CRITICO' && d.alertApprendista?.messaggio && (
+                      <div className="text-red-700 font-bold">
+                        • 🚨 {d.alertApprendista.messaggio}
+                      </div>
+                    )}
+                    {(d.alertProroghe?.livello === 'CRITICO' || d.alertProroghe?.livello === 'ATTENZIONE') && d.alertProroghe?.messaggio && (
+                      <div className={d.alertProroghe.livello === 'CRITICO' ? 'text-red-700 font-bold' : 'text-amber-800 font-semibold'}>
+                        • {d.alertProroghe.livello === 'CRITICO' ? '🚨 ' : '⚠️ '}{d.alertProroghe.messaggio}
+                      </div>
+                    )}
                   </div>
                   <Button
                     type="button"
@@ -755,7 +818,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                     onClick={() => apriModificaDipendente(d)}
                     className="h-7 text-[11px] border-red-300 text-red-800 hover:bg-red-50 shrink-0"
                   >
-                    Apri Scheda / Gestisci Proroga
+                    Apri Scheda / Gestisci
                   </Button>
                 </div>
               ))}
@@ -962,6 +1025,53 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                           </div>
                         ) : (
                           <span className="text-[11px] text-gray-400">Nessuna scadenza</span>
+                        )}
+
+                        {/* Badge Proroghe Tempo Determinato (max 4) + tasto rapido +1 */}
+                        {d.alertProroghe?.applicabile && (
+                          <div className="mt-1 flex items-center gap-1 flex-wrap">
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                d.alertProroghe.livello === 'CRITICO'
+                                  ? 'bg-red-100 text-red-800 border-red-300'
+                                  : d.alertProroghe.livello === 'ATTENZIONE'
+                                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              Proroghe: {d.alertProroghe.usate}/{d.alertProroghe.massimo}
+                              {d.alertProroghe.livello === 'CRITICO' ? ' (ESAURITE!)' : ''}
+                            </span>
+                            {d.alertProroghe.usate < 4 && (
+                              <button
+                                type="button"
+                                onClick={() => handleIncrementaProroga(d)}
+                                className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 font-semibold"
+                                title="Registra +1 proroga sul contratto a tempo determinato"
+                              >
+                                +1
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Badge Aliquota INPS Apprendista (Aziende <= 9 dip.) */}
+                        {d.alertApprendista?.attivo && (
+                          <div className="mt-1">
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                d.alertApprendista.livello === 'CRITICO'
+                                  ? 'bg-red-100 text-red-800 border-red-300'
+                                  : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                              }`}
+                              title={d.alertApprendista.messaggio || ''}
+                            >
+                              INPS {d.alertApprendista.aliquotaAttuale}
+                              {d.alertApprendista.dataProssimoScatto
+                                ? ` → ${d.alertApprendista.dataProssimoScatto}`
+                                : ''}
+                            </span>
+                          </div>
                         )}
                       </TableCell>
 
@@ -1222,6 +1332,56 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                   <Input type="date" value={form.dataScadenzaContratto} onChange={(e) => setForm({ ...form, dataScadenzaContratto: e.target.value })} className="bg-white text-xs border-red-200" />
                 </div>
               </div>
+
+              {form.tipoContratto === 'TEMPO_DETERMINATO' && (
+                <div className={`p-2.5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                  Number(form.numeroProroghe || 0) >= 4
+                    ? 'bg-red-50 border-red-300 text-red-900'
+                    : Number(form.numeroProroghe || 0) === 3
+                    ? 'bg-amber-50 border-amber-300 text-amber-900'
+                    : 'bg-white border-blue-200 text-gray-800'
+                }`}>
+                  <div className="text-[11px]">
+                    <span className="font-bold">Contatore Proroghe Tempo Determinato (max 4 — Art. 21 D.Lgs. 81/2015)</span>
+                    <p className="text-[10px] opacity-80">
+                      {Number(form.numeroProroghe || 0) >= 4
+                        ? "ATTENZIONE: 4/4 proroghe esaurite! Nessun'altra proroga consentita (rischio trasformazione a Tempo Indeterminato)."
+                        : Number(form.numeroProroghe || 0) === 3
+                        ? 'Ultima proroga disponibile (3/4 già effettuate).'
+                        : 'Si incrementa automaticamente caricando un XML UNILAV di Proroga o dal tasto +1 in elenco.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Label className="text-[11px] font-semibold whitespace-nowrap">N. Proroghe:</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={form.numeroProroghe}
+                      onChange={(e) => setForm({ ...form, numeroProroghe: e.target.value })}
+                      className="w-20 bg-white text-xs font-bold text-center"
+                    />
+                    <span className="text-xs font-semibold">/ 4</span>
+                  </div>
+                </div>
+              )}
+
+              {form.tipoContratto === 'APPRENDISTATO' && (() => {
+                const nAttivi = dipendenti.filter((d: any) => d.stato === 'ATTIVO').length;
+                return (
+                  <div className="p-2.5 rounded-lg border bg-amber-50 border-amber-300 text-amber-950 text-[11px]">
+                    <span className="font-bold">
+                      Apprendistato — Monitoraggio Aliquota INPS carico ditta (L. 183/2011, aziende ≤ 9 dip.)
+                    </span>
+                    <p className="text-[10px] mt-0.5 text-amber-900">
+                      Organico attivo attuale: <strong>{nAttivi}</strong> dipendenti.{' '}
+                      {nAttivi <= 9
+                        ? "Sotto la soglia dei 9 dipendenti: 1° anno 1,5% → fine 1° anno alert rosso per passaggio al 3% → fine 2° anno alert rosso per passaggio all'aliquota ordinaria apprendisti (10%)."
+                        : "Sopra i 9 dipendenti: si applica direttamente l'aliquota apprendisti ordinaria (10%)."}
+                    </p>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="space-y-1">

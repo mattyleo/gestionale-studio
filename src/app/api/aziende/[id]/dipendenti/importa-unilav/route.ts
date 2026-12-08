@@ -57,6 +57,7 @@ export async function POST(
           tipoContratto: true,
           dataAssunzione: true,
           dataScadenzaContratto: true,
+          numeroProroghe: true,
           stato: true,
         },
       })

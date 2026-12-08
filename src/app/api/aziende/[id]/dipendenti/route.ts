@@ -6,7 +6,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { assureDbSchemaAligned } from '@/lib/db-align'
-import { calcolaAlertScadenza } from '@/lib/paghe-templates'
+import { calcolaAlertScadenza, calcolaAlertApprendista, calcolaAlertProroghe } from '@/lib/paghe-templates'
 import { Decimal } from 'decimal.js'
 
 function parseDateOrNull(val?: string | null): Date | null {
@@ -60,13 +60,23 @@ export async function GET(
       return NextResponse.json({ error: 'Azienda non trovata' }, { status: 404 })
     }
 
+    const totaleAttivi = dipendenti.filter((d) => d.stato === 'ATTIVO').length
+
     const dipendentiConAlert = dipendenti.map((d) => ({
       ...d,
       alertScadenza: calcolaAlertScadenza(d.dataScadenzaContratto, d.stato),
+      alertApprendista: calcolaAlertApprendista(d, totaleAttivi),
+      alertProroghe: calcolaAlertProroghe(d),
     }))
 
     const scadenzeInEvidenza = dipendentiConAlert
-      .filter((d) => d.alertScadenza.livello !== 'NESSUNO')
+      .filter(
+        (d) =>
+          d.alertScadenza.livello !== 'NESSUNO' ||
+          d.alertApprendista.livello === 'CRITICO' ||
+          d.alertProroghe.livello === 'CRITICO' ||
+          d.alertProroghe.livello === 'ATTENZIONE'
+      )
       .sort((a, b) => (a.alertScadenza.giorniRimanenti ?? 999) - (b.alertScadenza.giorniRimanenti ?? 999))
 
     return NextResponse.json({
@@ -76,7 +86,9 @@ export async function GET(
       scadenzeInEvidenza,
       statistiche: {
         totale: dipendenti.length,
-        attivi: dipendenti.filter((d) => d.stato === 'ATTIVO').length,
+        attivi: totaleAttivi,
+        sottoSoglia9Dipendenti: totaleAttivi <= 9,
+        apprendisti: dipendenti.filter((d) => d.stato === 'ATTIVO' && d.tipoContratto === 'APPRENDISTATO').length,
         tempoDeterminato: dipendenti.filter((d) => d.stato === 'ATTIVO' && d.tipoContratto === 'TEMPO_DETERMINATO').length,
         inScadenza: scadenzeInEvidenza.length,
       },
@@ -130,6 +142,7 @@ export async function POST(
         tipoContratto: body.tipoContratto || 'TEMPO_INDETERMINATO',
         dataAssunzione,
         dataScadenzaContratto: parseDateOrNull(body.dataScadenzaContratto),
+        numeroProroghe: Math.max(0, Math.min(10, parseInt(String(body.numeroProroghe ?? 0), 10) || 0)),
         dataCessazione: parseDateOrNull(body.dataCessazione),
         orarioTipo: body.orarioTipo || 'TEMPO_PIENO',
         oreSettimanali: parseDecimalOrNull(body.oreSettimanali),
@@ -207,6 +220,10 @@ export async function PUT(
         tipoContratto: body.tipoContratto ?? esistente.tipoContratto,
         dataAssunzione: body.dataAssunzione ? (parseDateOrNull(body.dataAssunzione) || esistente.dataAssunzione) : esistente.dataAssunzione,
         dataScadenzaContratto: body.dataScadenzaContratto !== undefined ? parseDateOrNull(body.dataScadenzaContratto) : esistente.dataScadenzaContratto,
+        numeroProroghe:
+          body.numeroProroghe !== undefined
+            ? Math.max(0, Math.min(10, parseInt(String(body.numeroProroghe), 10) || 0))
+            : esistente.numeroProroghe,
         dataCessazione: body.dataCessazione !== undefined ? parseDateOrNull(body.dataCessazione) : esistente.dataCessazione,
         orarioTipo: body.orarioTipo ?? esistente.orarioTipo,
         oreSettimanali: body.oreSettimanali !== undefined ? parseDecimalOrNull(body.oreSettimanali) : esistente.oreSettimanali,

@@ -220,6 +220,202 @@ export function calcolaAlertScadenza(
   return { livello: 'NESSUNO', giorniRimanenti: giorni, messaggio: null }
 }
 
+/**
+ * Calcola l'alert scatto aliquota INPS Apprendisti per aziende fino a 9 dipendenti (L. 183/2011):
+ * - 1° anno: 1,5% carico ditta
+ * - 2° anno: 3,0% carico ditta
+ * - Dal 3° anno in poi: aliquota ordinaria apprendisti (10% carico ditta)
+ * Genera un ALERT ROSSO ("CRITICO") entro 45 giorni dalla scadenza del 1° o del 2° anno (o nei 30 gg successivi).
+ */
+export function calcolaAlertApprendista(
+  dipendente: { tipoContratto?: string | null; dataAssunzione?: Date | string | null; stato?: string | null },
+  totaleDipendentiAttivi: number
+): {
+  attivo: boolean
+  sottoSoglia9Dipendenti: boolean
+  annoCorrente: 1 | 2 | 3
+  aliquotaAttuale: string
+  aliquotaSuccessiva: string | null
+  dataProssimoScatto: string | null
+  giorniAlProssimoScatto: number | null
+  livello: 'CRITICO' | 'ATTENZIONE' | 'INFO' | 'NESSUNO'
+  messaggio: string | null
+} {
+  if (
+    dipendente.stato === 'CESSATO' ||
+    (dipendente.tipoContratto || '').toUpperCase() !== 'APPRENDISTATO' ||
+    !dipendente.dataAssunzione
+  ) {
+    return {
+      attivo: false,
+      sottoSoglia9Dipendenti: totaleDipendentiAttivi <= 9,
+      annoCorrente: 1,
+      aliquotaAttuale: '',
+      aliquotaSuccessiva: null,
+      dataProssimoScatto: null,
+      giorniAlProssimoScatto: null,
+      livello: 'NESSUNO',
+      messaggio: null,
+    }
+  }
+
+  const sottoSoglia = totaleDipendentiAttivi <= 9
+  const oggi = new Date()
+  oggi.setHours(0, 0, 0, 0)
+  const ass = new Date(dipendente.dataAssunzione)
+  ass.setHours(0, 0, 0, 0)
+
+  const fineAnno1 = new Date(ass)
+  fineAnno1.setFullYear(fineAnno1.getFullYear() + 1)
+  const fineAnno2 = new Date(ass)
+  fineAnno2.setFullYear(fineAnno2.getFullYear() + 2)
+
+  const diff1 = Math.ceil((fineAnno1.getTime() - oggi.getTime()) / (1000 * 60 * 60 * 24))
+  const diff2 = Math.ceil((fineAnno2.getTime() - oggi.getTime()) / (1000 * 60 * 60 * 24))
+
+  if (!sottoSoglia) {
+    return {
+      attivo: true,
+      sottoSoglia9Dipendenti: false,
+      annoCorrente: diff1 > 0 ? 1 : diff2 > 0 ? 2 : 3,
+      aliquotaAttuale: '10% (Ordinaria > 9 dip.)',
+      aliquotaSuccessiva: null,
+      dataProssimoScatto: null,
+      giorniAlProssimoScatto: null,
+      livello: 'INFO',
+      messaggio: `Apprendista in azienda con ${totaleDipendentiAttivi} dipendenti (> 9): aliquota INPS ordinaria apprendisti (10%).`,
+    }
+  }
+
+  // Azienda <= 9 dipendenti: agevolazione 1° anno 1,5%, 2° anno 3%, dal 3° anno 10%
+  if (diff1 >= -30 && diff1 <= 45) {
+    return {
+      attivo: true,
+      sottoSoglia9Dipendenti: true,
+      annoCorrente: diff1 > 0 ? 1 : 2,
+      aliquotaAttuale: diff1 > 0 ? '1,5% (1° anno)' : '3,0% (2° anno)',
+      aliquotaSuccessiva: '3,0% (2° anno)',
+      dataProssimoScatto: fineAnno1.toLocaleDateString('it-IT'),
+      giorniAlProssimoScatto: diff1,
+      livello: 'CRITICO',
+      messaggio:
+        diff1 > 0
+          ? `CAMBIO ALIQUOTA APPRENDISTA (≤ 9 dip.): fine 1° anno tra ${diff1} giorni (il ${fineAnno1.toLocaleDateString('it-IT')}) — Aggiornare aliquota INPS ditta da 1,5% a 3% nel programma paghe!`
+          : `SCADUTO 1° ANNO APPRENDISTA (il ${fineAnno1.toLocaleDateString('it-IT')}) — Verificare di aver cambiato l'aliquota INPS ditta da 1,5% a 3% nel programma paghe!`,
+    }
+  }
+
+  if (diff2 >= -30 && diff2 <= 45) {
+    return {
+      attivo: true,
+      sottoSoglia9Dipendenti: true,
+      annoCorrente: diff2 > 0 ? 2 : 3,
+      aliquotaAttuale: diff2 > 0 ? '3,0% (2° anno)' : '10% (Ordinaria)',
+      aliquotaSuccessiva: '10% (Ordinaria apprendisti)',
+      dataProssimoScatto: fineAnno2.toLocaleDateString('it-IT'),
+      giorniAlProssimoScatto: diff2,
+      livello: 'CRITICO',
+      messaggio:
+        diff2 > 0
+          ? `CAMBIO ALIQUOTA APPRENDISTA (≤ 9 dip.): fine 2° anno tra ${diff2} giorni (il ${fineAnno2.toLocaleDateString('it-IT')}) — Aggiornare aliquota INPS ditta da 3% ad aliquota ordinaria apprendisti (10%)!`
+          : `SCADUTO 2° ANNO APPRENDISTA (il ${fineAnno2.toLocaleDateString('it-IT')}) — Verificare di aver passato l'aliquota INPS ditta da 3% all'aliquota ordinaria (10%)!`,
+    }
+  }
+
+  if (diff1 > 45) {
+    return {
+      attivo: true,
+      sottoSoglia9Dipendenti: true,
+      annoCorrente: 1,
+      aliquotaAttuale: '1,5% (1° anno)',
+      aliquotaSuccessiva: '3,0% (2° anno)',
+      dataProssimoScatto: fineAnno1.toLocaleDateString('it-IT'),
+      giorniAlProssimoScatto: diff1,
+      livello: 'INFO',
+      messaggio: `Apprendista (≤ 9 dip.) — 1° anno agevolato (aliquota ditta 1,5%). Prossimo cambio al 3% il ${fineAnno1.toLocaleDateString('it-IT')}.`,
+    }
+  }
+
+  if (diff2 > 45) {
+    return {
+      attivo: true,
+      sottoSoglia9Dipendenti: true,
+      annoCorrente: 2,
+      aliquotaAttuale: '3,0% (2° anno)',
+      aliquotaSuccessiva: '10% (Ordinaria)',
+      dataProssimoScatto: fineAnno2.toLocaleDateString('it-IT'),
+      giorniAlProssimoScatto: diff2,
+      livello: 'INFO',
+      messaggio: `Apprendista (≤ 9 dip.) — 2° anno agevolato (aliquota ditta 3%). Passaggio ad aliquota ordinaria il ${fineAnno2.toLocaleDateString('it-IT')}.`,
+    }
+  }
+
+  return {
+    attivo: true,
+    sottoSoglia9Dipendenti: true,
+    annoCorrente: 3,
+    aliquotaAttuale: '10% (Ordinaria)',
+    aliquotaSuccessiva: null,
+    dataProssimoScatto: null,
+    giorniAlProssimoScatto: null,
+    livello: 'INFO',
+    messaggio: 'Apprendista dal 3° anno in poi — Aliquota INPS ordinaria apprendisti (10%).',
+  }
+}
+
+/**
+ * Calcola lo stato delle Proroghe per contratti a Tempo Determinato (max 4 proroghe — Art. 21 D.Lgs. 81/2015).
+ */
+export function calcolaAlertProroghe(dipendente: {
+  tipoContratto?: string | null
+  numeroProroghe?: number | null
+  stato?: string | null
+}): {
+  applicabile: boolean
+  usate: number
+  massimo: number
+  residue: number
+  livello: 'CRITICO' | 'ATTENZIONE' | 'OK' | 'NESSUNO'
+  messaggio: string | null
+} {
+  const tipo = (dipendente.tipoContratto || '').toUpperCase()
+  if (dipendente.stato === 'CESSATO' || (tipo !== 'TEMPO_DETERMINATO' && tipo !== 'STAGIONALE')) {
+    return { applicabile: false, usate: 0, massimo: 4, residue: 4, livello: 'NESSUNO', messaggio: null }
+  }
+  const usate = Math.max(0, Number(dipendente.numeroProroghe || 0))
+  const massimo = 4
+  const residue = Math.max(0, massimo - usate)
+
+  if (usate >= massimo) {
+    return {
+      applicabile: true,
+      usate,
+      massimo,
+      residue: 0,
+      livello: 'CRITICO',
+      messaggio: `PROROGHE ESAURITE (${usate}/4 — Art. 21 D.Lgs. 81/2015): Non è più possibile prorogare! Alla scadenza occorre trasformare a Tempo Indeterminato o cessare.`,
+    }
+  }
+  if (usate === massimo - 1) {
+    return {
+      applicabile: true,
+      usate,
+      massimo,
+      residue: 1,
+      livello: 'ATTENZIONE',
+      messaggio: `Attenzione: ${usate}/4 proroghe già effettuate — Rimane 1 sola proroga disponibile!`,
+    }
+  }
+  return {
+    applicabile: true,
+    usate,
+    massimo,
+    residue,
+    livello: 'OK',
+    messaggio: `Proroghe effettuate: ${usate}/4 (${residue} ancora disponibili).`,
+  }
+}
+
 export function compilaTemplatePaghe(
   template: string,
   azienda: any,
