@@ -65,6 +65,7 @@ import {
   trovaCausaleContabile,
   type CategoriaCausale,
 } from '@/lib/causali-contabili'
+import { TabelloneCorrispettiviView, LibroGiornaleView } from './CorrispettiviLibroGiornaleTabs'
 
 interface AziendaContabilitaTabProps {
   aziendaId: string
@@ -746,21 +747,27 @@ export function AziendaContabilitaTab({
 
       {/* Sotto-Tabs: Registri IVA & Prima Nota | Liquidazione IVA | Piano dei Conti | Flussi AdE | Tabelle CGN */}
       <Tabs value={sottoTab} onValueChange={setSottoTab} className="space-y-4">
-        <TabsList className="bg-gray-100 p-1 rounded-lg">
-          <TabsTrigger value="prima-nota" className="gap-1.5 text-xs sm:text-sm">
-            <FileSpreadsheet className="h-4 w-4" /> Registri IVA &amp; Prima Nota ({datiContabili?.primaNota?.length ?? 0})
+        <TabsList className="bg-gray-100 p-1 rounded-lg flex flex-wrap h-auto gap-1">
+          <TabsTrigger value="prima-nota" className="gap-1.5 text-xs">
+            <FileSpreadsheet className="h-3.5 w-3.5" /> Registri IVA &amp; Prima Nota ({datiContabili?.primaNota?.length ?? 0})
           </TabsTrigger>
-          <TabsTrigger value="liquidazione-iva" className="gap-1.5 text-xs sm:text-sm">
-            <Receipt className="h-4 w-4" /> Liquidazione IVA Periodica &amp; Annuale
+          <TabsTrigger value="corrispettivi" className="gap-1.5 text-xs">
+            <Receipt className="h-3.5 w-3.5 text-emerald-600" /> Corrispettivi (C1)
           </TabsTrigger>
-          <TabsTrigger value="piano-conti" className="gap-1.5 text-xs sm:text-sm">
-            <BookOpen className="h-4 w-4" /> Piano dei Conti ({datiContabili?.pianoConti?.nome?.split('(')[0]?.trim() || 'Modello'})
+          <TabsTrigger value="libro-giornale" className="gap-1.5 text-xs">
+            <BookOpen className="h-3.5 w-3.5 text-blue-600" /> Libro Giornale ({datiContabili?.libroGiornale?.length ?? 0})
           </TabsTrigger>
-          <TabsTrigger value="flussi-ade" className="gap-1.5 text-xs sm:text-sm">
-            <ShieldCheck className="h-4 w-4" /> Fatture AdE &amp; Reverse Charge
+          <TabsTrigger value="liquidazione-iva" className="gap-1.5 text-xs">
+            <Receipt className="h-3.5 w-3.5" /> Liquidazione IVA &amp; LIPE
           </TabsTrigger>
-          <TabsTrigger value="tabelle-cgn" className="gap-1.5 text-xs sm:text-sm font-medium text-indigo-700 data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-800">
-            <BookOpen className="h-4 w-4 text-indigo-600" /> Tabelle IVA CGN &amp; SDI
+          <TabsTrigger value="piano-conti" className="gap-1.5 text-xs">
+            <BookOpen className="h-3.5 w-3.5" /> Piano dei Conti
+          </TabsTrigger>
+          <TabsTrigger value="flussi-ade" className="gap-1.5 text-xs">
+            <ShieldCheck className="h-3.5 w-3.5" /> Fatture AdE &amp; RC
+          </TabsTrigger>
+          <TabsTrigger value="tabelle-cgn" className="gap-1.5 text-xs font-medium text-indigo-700 data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-800">
+            <BookOpen className="h-3.5 w-3.5 text-indigo-600" /> Codici IVA &amp; SDI
           </TabsTrigger>
         </TabsList>
 
@@ -1097,6 +1104,30 @@ export function AziendaContabilitaTab({
           </Card>
         </TabsContent>
 
+        {/* 1b. TAB: TABELLONE MENSILE CORRISPETTIVI (C1) */}
+        <TabsContent value="corrispettivi" className="space-y-4">
+          <TabelloneCorrispettiviView
+            aziendaId={aziendaId}
+            aziendaNome={aziendaNome}
+            partitaIva={partitaIva}
+            codiceAteco={codiceAteco || datiContabili?.azienda?.codiceAteco}
+            regimeContabile={regimeAttuale}
+            annoDefault={parseInt(filtroAnno || String(new Date().getFullYear()), 10)}
+            onSalvato={caricaContabilita}
+          />
+        </TabsContent>
+
+        {/* 1c. TAB: LIBRO GIORNALE CRONOLOGICO (Art. 2216 c.c.) */}
+        <TabsContent value="libro-giornale" className="space-y-4">
+          <LibroGiornaleView
+            aziendaNome={aziendaNome}
+            partitaIva={partitaIva}
+            regimeContabile={regimeAttuale}
+            anno={filtroAnno}
+            scritture={datiContabili?.libroGiornale || []}
+          />
+        </TabsContent>
+
         {/* 2. TAB: LIQUIDAZIONE IVA PERIODICA & ANNUALE */}
         <TabsContent value="liquidazione-iva" className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -1208,11 +1239,38 @@ export function AziendaContabilitaTab({
                   {formatEuro(datiContabili?.quadraturaIva?.ivaSplitPaymentErario || 0)} IVA
                 </p>
                 <p className="text-[11px] text-indigo-700/80">
-                  IVA scissione pagamenti da versare
+                  IVA indetraibile acquisti: {formatEuro(datiContabili?.quadraturaIva?.totaleIvaIndetraibile || 0)}
                 </p>
               </CardContent>
             </Card>
           </div>
+
+          {/* Raccordo Comunicazione LIPE (Quadro VP) */}
+          <Card className="bg-slate-50 border-slate-200">
+            <CardContent className="p-4">
+              <div className="text-xs font-bold text-slate-900 mb-2">
+                Raccordo Comunicazione Liquidazioni Periodiche IVA (LIPE — Quadro VP)
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-2 bg-white rounded border">
+                  <span className="font-mono font-bold text-blue-800">VP2</span> Tot. Operazioni Attive
+                  <div className="font-bold text-sm mt-0.5">{formatEuro(datiContabili?.quadraturaIva?.totaleImponibileVendite || 0)}</div>
+                </div>
+                <div className="p-2 bg-white rounded border">
+                  <span className="font-mono font-bold text-blue-800">VP3</span> Tot. Operazioni Passive
+                  <div className="font-bold text-sm mt-0.5">{formatEuro(datiContabili?.quadraturaIva?.totaleImponibileAcquisti || 0)}</div>
+                </div>
+                <div className="p-2 bg-white rounded border">
+                  <span className="font-mono font-bold text-rose-700">VP4</span> IVA Esigibile (a debito)
+                  <div className="font-bold text-sm mt-0.5 text-rose-700">{formatEuro(datiContabili?.quadraturaIva?.totaleIvaDebito || 0)}</div>
+                </div>
+                <div className="p-2 bg-white rounded border">
+                  <span className="font-mono font-bold text-emerald-700">VP5</span> IVA Detratta (a credito)
+                  <div className="font-bold text-sm mt-0.5 text-emerald-700">{formatEuro(datiContabili?.quadraturaIva?.totaleIvaCredito || 0)}</div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* 3. TAB: PIANO DEI CONTI */}
@@ -1621,7 +1679,9 @@ export function AziendaContabilitaTab({
                       ['NOTE_CREDITO', 'Note Credito'],
                       ['CORRISPETTIVI', 'Corrisp.'],
                       ['SPECIALI_NO_IVA', 'Speciali/NO IVA'],
-                      ['FINANZIARIE', 'Cassa/Partite'],
+                      ['FINANZIARIE', 'Banche/Cassa'],
+                      ['PERSONALE_PAGHE', 'Paghe/INPS'],
+                      ['ASSESTAMENTO_CHIUSURA', 'Assest./Chius.'],
                     ] as Array<[CategoriaCausale | 'TUTTE', string]>
                   ).map(([cat, lbl]) => (
                     <button

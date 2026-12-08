@@ -156,6 +156,8 @@ export async function assureDbSchemaAligned() {
     await executeSingleStatement(`ALTER TABLE "company_accounting_entries" ADD COLUMN IF NOT EXISTS "segnoIva" INTEGER NOT NULL DEFAULT 1`)
     await executeSingleStatement(`ALTER TABLE "company_accounting_entries" ADD COLUMN IF NOT EXISTS "splitPayment" BOOLEAN NOT NULL DEFAULT false`)
     await executeSingleStatement(`ALTER TABLE "company_accounting_entries" ADD COLUMN IF NOT EXISTS "scritturaGemellaId" TEXT`)
+    await executeSingleStatement(`ALTER TABLE "company_accounting_entries" ADD COLUMN IF NOT EXISTS "percentualeDetraibilita" INTEGER NOT NULL DEFAULT 100`)
+    await executeSingleStatement(`ALTER TABLE "company_accounting_entries" ADD COLUMN IF NOT EXISTS "ivaIndetraibile" DECIMAL(12, 2)`)
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_accounting_entries_companyId_idx" ON "company_accounting_entries"("companyId")`)
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_accounting_entries_dataRegistrazione_idx" ON "company_accounting_entries"("dataRegistrazione")`)
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_accounting_entries_tipoRegistro_idx" ON "company_accounting_entries"("tipoRegistro")`)

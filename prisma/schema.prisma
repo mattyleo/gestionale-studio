@@ -311,6 +311,8 @@ model CompanyAccountingEntry {
   isScritturaNoIva  Boolean   @default(false) // Operazioni non rilevanti IVA annotate nei registri semplificati
   aliquotaIva       Decimal?  @db.Decimal(5, 2)
   impostaIva        Decimal?  @db.Decimal(12, 2)
+  percentualeDetraibilita Int @default(100) // 100%, 40% (telefonia/auto), 0% (indetraibile)
+  ivaIndetraibile   Decimal?  @db.Decimal(12, 2)
   reverseCharge     Boolean   @default(false)
   causaleCodice     String?   // Codice causale contabile dello Studio (es. ACQ-ORD, ACQ-RC-I, NC-ACQ, VEN-ORD)
   segnoIva          Int       @default(1) // +1 normale, -1 storno nota di credito, 0 escluso/finanziario

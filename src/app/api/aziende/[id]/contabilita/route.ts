@@ -182,16 +182,31 @@ export async function GET(
           tipoRegistro: true,
           protocollo: true,
           dataRegistrazione: true,
+          numeroDocumento: true,
+          descrizione: true,
+          anagraficaSoggetto: true,
+          contoDareCodice: true,
+          contoDareNome: true,
+          contoAvereCodice: true,
+          contoAvereNome: true,
           importoDare: true,
           importoAvere: true,
+          aliquotaIva: true,
           impostaIva: true,
+          percentualeDetraibilita: true,
+          ivaIndetraibile: true,
           causaleCodice: true,
           segnoIva: true,
           reverseCharge: true,
           splitPayment: true,
           isScritturaNoIva: true,
           scritturaGemellaId: true,
+          createdAt: true,
         },
+        orderBy: [
+          { dataRegistrazione: 'asc' },
+          { createdAt: 'asc' },
+        ],
       }),
     ])
 
@@ -215,6 +230,7 @@ export async function GET(
     }
 
     let totaleIvaCredito = 0
+    let totaleIvaIndetraibile = 0
     let totaleImponibileAcquisti = 0
     let stornoImponibileAcquisti = 0
     let stornoIvaAcquisti = 0
@@ -238,6 +254,13 @@ export async function GET(
       if (segno === 0) continue
 
       const ivaVal = Math.abs(Number(entry.impostaIva || 0))
+      const percDetr = Math.max(0, Math.min(100, Number(entry.percentualeDetraibilita ?? 100)))
+      const ivaIndetrVal =
+        entry.ivaIndetraibile != null
+          ? Math.abs(Number(entry.ivaIndetraibile))
+          : Number(((ivaVal * (100 - percDetr)) / 100).toFixed(2))
+      const ivaDetrVal = Math.max(0, Number((ivaVal - ivaIndetrVal).toFixed(2)))
+
       const impAcq = Math.abs(Number(entry.importoDare || entry.importoAvere || 0))
       const impVen = Math.abs(Number(entry.importoAvere || entry.importoDare || 0))
 
@@ -253,12 +276,13 @@ export async function GET(
       if (isAcquisto) {
         if (segno === -1) {
           // Nota di credito ricevuta (NCA1): riduce imponibile acquisti e IVA a credito
-          totaleIvaCredito -= ivaVal
+          totaleIvaCredito -= ivaDetrVal
           totaleImponibileAcquisti -= impAcq
-          stornoIvaAcquisti += ivaVal
+          stornoIvaAcquisti += ivaDetrVal
           stornoImponibileAcquisti += impAcq
         } else {
-          totaleIvaCredito += ivaVal
+          totaleIvaCredito += ivaDetrVal
+          totaleIvaIndetraibile += ivaIndetrVal
           totaleImponibileAcquisti += impAcq
 
           // Reverse Charge / Intra-UE in modalità SEMPLIFICATA (senza scrittura gemella su V2):
@@ -349,12 +373,14 @@ export async function GET(
       prossimoProtocollo: prossimiProtocolliPerRegistro[regDiagnostica] || 1,
       diagnosticaProtocolli,
       primaNota: entries,
+      libroGiornale: tutteEntriesAnno,
       quadraturaIva: {
         periodicitaIva: azienda.periodicitaIva || 'TRIMESTRALE',
         totaleImponibileVendite,
         totaleIvaDebito,
         totaleImponibileAcquisti,
         totaleIvaCredito,
+        totaleIvaIndetraibile,
         stornoImponibileAcquisti,
         stornoIvaAcquisti,
         stornoImponibileVendite,
@@ -471,6 +497,110 @@ export async function POST(
       })
     }
 
+    // ── 1c. AZIONE SPECIALE: SALVATAGGIO TABELLONE MENSILE CORRISPETTIVI (C1) ──
+    if (body.action === 'salva-corrispettivi-mese') {
+      const annoCorr = parseInt(String(body.anno || new Date().getFullYear()), 10)
+      const meseCorr = parseInt(String(body.mese || new Date().getMonth() + 1), 10) // 1..12
+      const righeGiorni: Array<{
+        giorno: number
+        lordo22?: number
+        lordo10?: number
+        lordo4?: number
+        esentiArt10?: number
+        nonImpArt8?: number
+        forfettario?: number
+        fattureSuCorrisp?: number
+        note?: string
+      }> = Array.isArray(body.righe) ? body.righe : []
+
+      // Divieto corrispettivi negativi nel tabellone (art. 24 DPR 633/72)
+      for (const r of righeGiorni) {
+        const vals = [r.lordo22, r.lordo10, r.lordo4, r.esentiArt10, r.nonImpArt8, r.forfettario, r.fattureSuCorrisp]
+        if (vals.some((v) => Number(v || 0) < 0)) {
+          return NextResponse.json(
+            {
+              error: `Giorno ${r.giorno}: il tabellone corrispettivi non accetta importi negativi. Eventuali resi o storni eccedenti vanno registrati in Prima Nota.`,
+            },
+            { status: 400 }
+          )
+        }
+      }
+
+      const meseTag = `CORR-${annoCorr}-${String(meseCorr).padStart(2, '0')}`
+      const daCreare: any[] = []
+
+      for (const r of righeGiorni) {
+        const dataGiorno = new Date(Date.UTC(annoCorr, meseCorr - 1, r.giorno))
+        const quote = [
+          { lordo: Number(r.lordo22 || 0), aliq: 22, label: 'Corrispettivi 22%', natura: null },
+          { lordo: Number(r.lordo10 || 0), aliq: 10, label: 'Corrispettivi 10%', natura: null },
+          { lordo: Number(r.lordo4 || 0), aliq: 4, label: 'Corrispettivi 4%', natura: null },
+          { lordo: Number(r.esentiArt10 || 0), aliq: 0, label: 'Corrispettivi Esenti Art. 10', natura: 'N4' },
+          { lordo: Number(r.nonImpArt8 || 0), aliq: 0, label: 'Corrispettivi Non Imp. Art. 8', natura: 'N3.1' },
+          { lordo: Number(r.forfettario || 0), aliq: 0, label: 'Corrispettivi Forfettario L. 190/2014', natura: 'N2.2' },
+        ]
+        for (const q of quote) {
+          if (q.lordo <= 0) continue
+          const imponibile = q.aliq > 0 ? Number((q.lordo / (1 + q.aliq / 100)).toFixed(2)) : q.lordo
+          const iva = Number((q.lordo - imponibile).toFixed(2))
+          daCreare.push({
+            companyId: params.id,
+            dataRegistrazione: dataGiorno,
+            dataCompetenza: dataGiorno,
+            numeroDocumento: `${meseTag}-G${String(r.giorno).padStart(2, '0')}`,
+            dataDocumento: dataGiorno,
+            descrizione: `${q.label} del ${String(r.giorno).padStart(2, '0')}/${String(meseCorr).padStart(2, '0')}/${annoCorr}${r.note ? ` — ${r.note}` : ''}`,
+            contoDareCodice: '1010',
+            contoDareNome: 'Cassa / Incassi Corrispettivi RT',
+            contoAvereCodice: '3020',
+            contoAvereNome: 'Corrispettivi vendite al minuto',
+            importoDare: new Decimal(imponibile),
+            importoAvere: new Decimal(imponibile),
+            tipoRegistro: 'CORRISPETTIVI',
+            registroCodice: 'C1',
+            anno: annoCorr,
+            aliquotaIva: new Decimal(q.aliq),
+            impostaIva: new Decimal(iva),
+            naturaSdi: q.natura,
+            anagraficaSoggetto: 'Corrispettivi Giornalieri RT',
+            causaleCodice: 'COR-SCO',
+            segnoIva: 1,
+            note: meseTag,
+          })
+        }
+      }
+
+      await prisma.$transaction(async (tx) => {
+        // Sostituzione idempotente delle righe già salvate dal tabellone per lo stesso mese/anno
+        await tx.companyAccountingEntry.deleteMany({
+          where: {
+            companyId: params.id,
+            registroCodice: 'C1',
+            anno: annoCorr,
+            note: meseTag,
+          },
+        })
+
+        const ultimo = await tx.companyAccountingEntry.findFirst({
+          where: { companyId: params.id, registroCodice: 'C1', anno: annoCorr },
+          orderBy: { protocollo: 'desc' },
+        })
+        let prot = (ultimo?.protocollo ?? 0) + 1
+
+        for (const item of daCreare) {
+          await tx.companyAccountingEntry.create({
+            data: { ...item, protocollo: prot++ },
+          })
+        }
+      })
+
+      return NextResponse.json({
+        successo: true,
+        salvate: daCreare.length,
+        messaggio: `Tabellone Corrispettivi ${String(meseCorr).padStart(2, '0')}/${annoCorr} contabilizzato sul registro C1 (${daCreare.length} righe con scorporo IVA automatico).`,
+      })
+    }
+
     // ── 2. INSERIMENTO REGISTRAZIONE PRIMA NOTA / IVA CON MOTORE CAUSALI ──
     const {
       dataRegistrazione,
@@ -494,6 +624,7 @@ export async function POST(
       isScritturaNoIva,
       aliquotaIva,
       impostaIva,
+      percentualeDetraibilita,
       reverseCharge,
       splitPayment,
       causaleCodice,
@@ -588,6 +719,11 @@ export async function POST(
     const importoDareNum = Math.abs(Number(importoDare) || 0)
     const importoAvereNum = Math.abs(Number(importoAvere) || 0)
     const impostaIvaNum = impostaIva != null && impostaIva !== '' ? Math.abs(Number(impostaIva) || 0) : null
+    const percDetrNum = Math.max(0, Math.min(100, parseInt(String(percentualeDetraibilita ?? 100), 10) || 100))
+    const ivaIndetrNum =
+      impostaIvaNum != null && macroTipo === 'ACQUISTI'
+        ? Number(((impostaIvaNum * (100 - percDetrNum)) / 100).toFixed(2))
+        : 0
 
     const risultato = await prisma.$transaction(async (tx) => {
       const principale = await tx.companyAccountingEntry.create({
@@ -614,6 +750,8 @@ export async function POST(
           isScritturaNoIva: isNoIva,
           aliquotaIva: aliquotaIva != null && aliquotaIva !== '' ? new Decimal(Number(aliquotaIva)) : null,
           impostaIva: impostaIvaNum != null ? new Decimal(impostaIvaNum) : null,
+          percentualeDetraibilita: percDetrNum,
+          ivaIndetraibile: ivaIndetrNum > 0 ? new Decimal(ivaIndetrNum) : null,
           reverseCharge: isReverse,
           splitPayment: isSplit,
           causaleCodice: causaleDef?.codice || (causaleCodice?.trim() || null),
