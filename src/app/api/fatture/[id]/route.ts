@@ -88,7 +88,7 @@ export async function PUT(request: Request, { params: _params }: { params: Promi
         if (righe.length > 0) {
           await tx.workEntry.updateMany({
             where: { invoiceLineId: { in: righe.map((r) => r.id) } },
-            data: { stato: 'IN_BOZZA' },
+            data: { stato: 'IN_BOZZA_FATTURA' },
           })
         }
 
@@ -98,7 +98,6 @@ export async function PUT(request: Request, { params: _params }: { params: Promi
             stato: 'BOZZA',
             numero: null,
             numeroCompleto: null,
-            dataEmissione: null,
           },
         })
       })
