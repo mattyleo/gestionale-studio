@@ -57,6 +57,11 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import { formatData, formatEuro } from '@/lib/utils'
 import { formatTipoContrattoLabel, compilaTemplatePaghe } from '@/lib/paghe-templates'
+import {
+  SCHEDE_CCNL_TRASPARENZA,
+  trovaSchedaCcnlTrasparenza,
+  generaHtmlTrattamentoIntegrativo,
+} from '@/lib/ccnl-trasparenza'
 
 interface AziendaPagheTabProps {
   aziendaId: string
@@ -132,6 +137,8 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
   const [dipendenteLettera, setDipendenteLettera] = React.useState<any>(null)
   const [allegaTrasparenza, setAllegaTrasparenza] = React.useState(true)
   const [allegaPrivacy, setAllegaPrivacy] = React.useState(true)
+  const [allegaTrattamentoIntegrativo, setAllegaTrattamentoIntegrativo] = React.useState(true)
+  const [schedaCcnlScelta, setSchedaCcnlScelta] = React.useState<string>('AUTO')
   const [overrideLettera, setOverrideLettera] = React.useState({
     retribuzioneLordaMensile: '',
     periodoProva: '',
@@ -437,7 +444,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
       <body>
         <div class="no-print" style="background:#eff6ff;border:1px solid #93c5fd;padding:10px 14px;border-radius:8px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;">
           <span style="font-size:12px;color:#1e3a8a;font-weight:600;">
-            Fascicolo pronto: Lettera di Assunzione${testoTrasp ? ' + Modello Trasparenza (D.Lgs. 104/2022)' : ''}${testoPriv ? ' + Informativa Privacy Dipendente (GDPR)' : ''}
+            Fascicolo pronto: Lettera di Assunzione${testoTrasp ? ' + Decreto Trasparenza (D.Lgs. 104/2022)' : ''}${testoPriv ? ' + Privacy GDPR' : ''}${allegaTrattamentoIntegrativo ? ' + Trattamento Integrativo (D.L. 3/2020)' : ''}
           </span>
           <button onclick="window.print()" style="background:#1d4ed8;color:#fff;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;">
             Stampa / Salva come PDF
@@ -459,18 +466,41 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
           ${firmaBlock}
         </div>
 
-        ${testoTrasp ? `
+        ${(() => {
+          if (!testoTrasp) return ''
+          const schedaCcnl =
+            schedaCcnlScelta === 'GENERICO'
+              ? null
+              : schedaCcnlScelta === 'AUTO'
+              ? trovaSchedaCcnlTrasparenza(dipendenteLettera?.ccnl)
+              : SCHEDE_CCNL_TRASPARENZA.find((s) => s.codiceCnel === schedaCcnlScelta) || null
+          return `
         <div class="page page-break">
-          <span class="badge-all">ALLEGATO 1 — MODELLO DECRETO TRASPARENZA (D.LGS. 104/2022)</span>
-          <div class="corpo">${escapeHtml(testoTrasp)}</div>
+          <span class="badge-all">ALLEGATO 1 — MODELLO DECRETO TRASPARENZA (D.LGS. 104/2022)${schedaCcnl ? ` • ${schedaCcnl.codiceCnel}` : ''}</span>
+          ${schedaCcnl ? `<div style="margin-bottom:14px;">${schedaCcnl.contenutoHtml}</div>` : `<div class="corpo">${escapeHtml(testoTrasp)}</div>`}
           ${firmaBlock}
-        </div>` : ''}
+        </div>`
+        })()}
 
         ${testoPriv ? `
         <div class="page page-break">
           <span class="badge-all">ALLEGATO ${testoTrasp ? '2' : '1'} — INFORMATIVA PRIVACY DIPENDENTE (REG. UE 2016/679 - GDPR)</span>
           <div class="corpo">${escapeHtml(testoPriv)}</div>
           ${firmaBlock}
+        </div>` : ''}
+
+        ${allegaTrattamentoIntegrativo ? `
+        <div class="page page-break">
+          <span class="badge-all">ALLEGATO ${(testoTrasp ? 1 : 0) + (testoPriv ? 1 : 0) + 1} — INFORMATIVA E MODULO TRATTAMENTO INTEGRATIVO (ART. 1 D.L. 3/2020)</span>
+          ${generaHtmlTrattamentoIntegrativo({
+            aziendaNome: dati?.azienda?.ragioneSociale || aziendaNome,
+            aziendaIndirizzo: dati?.azienda?.indirizzo,
+            aziendaComune: dati?.azienda?.comune,
+            aziendaCap: dati?.azienda?.cap,
+            aziendaCf: dati?.azienda?.codiceFiscale || dati?.azienda?.partitaIva,
+            dipendenteNomeCompleto: dipendenteLettera ? `${dipendenteLettera.cognome} ${dipendenteLettera.nome}` : 'Dipendente',
+            dipendenteCf: dipendenteLettera?.codiceFiscale,
+          })}
         </div>` : ''}
       </body>
       </html>
@@ -1301,13 +1331,29 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                   onChange={(e) => setAllegaTrasparenza(e.target.checked)}
                   className="mt-0.5 rounded text-emerald-600 h-4 w-4"
                 />
-                <div>
+                <div className="flex-1 space-y-1">
                   <span className="font-semibold text-gray-900 block">
                     Allega automaticamente Modello Decreto Trasparenza (D.Lgs. 104/2022)
                   </span>
-                  <span className="text-[11px] text-gray-600">
-                    Pre-compilato con sede, CCNL, livello, orario, ferie, preavviso, retribuzione e istituti INPS/INAIL.
+                  <span className="text-[11px] text-gray-600 block">
+                    Include le schede ufficiali Rausei con tabelle retributive, prova, orari, ferie/ROL, preavviso e fondi bilaterali.
                   </span>
+                  {allegaTrasparenza && (
+                    <Select value={schedaCcnlScelta} onValueChange={setSchedaCcnlScelta}>
+                      <SelectTrigger className="h-8 text-xs bg-white mt-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="AUTO">Automatico da CCNL del dipendente (UNILAV)</SelectItem>
+                        {SCHEDE_CCNL_TRASPARENZA.map((s) => (
+                          <SelectItem key={s.codiceCnel} value={s.codiceCnel}>
+                            {s.codiceCnel} — {s.titolo.split('(')[0].trim()}
+                          </SelectItem>
+                        ))}
+                        <SelectItem value="GENERICO">Modello Trasparenza Generico dello Studio</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
                 </div>
               </label>
 
@@ -1324,6 +1370,23 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                   </span>
                   <span className="text-[11px] text-gray-600">
                     Pre-compilata con i dati del Titolare ({aziendaNome}) e dichiarazione di presa visione per la firma.
+                  </span>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allegaTrattamentoIntegrativo}
+                  onChange={(e) => setAllegaTrattamentoIntegrativo(e.target.checked)}
+                  className="mt-0.5 rounded text-emerald-600 h-4 w-4"
+                />
+                <div>
+                  <span className="font-semibold text-gray-900 block">
+                    Allega Informativa + Modulo Scelta Trattamento Integrativo (Art. 1 D.L. 3/2020)
+                  </span>
+                  <span className="text-[11px] text-gray-600">
+                    Pre-compilato con i dati aziendali e del dipendente (scelta erogazione mensile / conguaglio / rinuncia).
                   </span>
                 </div>
               </label>
