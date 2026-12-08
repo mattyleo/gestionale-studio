@@ -825,7 +825,7 @@ export default function AziendaDettaglioPage() {
                           setForm((prev) => ({
                             ...prev,
                             periodicitaIva: v,
-                            ...(v === 'FORFETTARIO' ? { regimeContabile: 'FORFETTARIO' } : {}),
+                            ...(v === 'FORFETTARIO' || v === 'ESCLUSO' ? { regimeContabile: 'FORFETTARIO' } : {}),
                           }))
                         }
                       >
@@ -833,7 +833,8 @@ export default function AziendaDettaglioPage() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="FORFETTARIO">Forfettario (Annuale senza Dichiarazione — Esente IVA)</SelectItem>
+                          <SelectItem value="ESCLUSO">Escluso (Forfettario / Esente — Nessuna liquidazione IVA)</SelectItem>
+                          <SelectItem value="FORFETTARIO">Forfettario — Escluso IVA (L. 190/2014)</SelectItem>
                           <SelectItem value="MENSILE">Mensile (16 del mese successivo)</SelectItem>
                           <SelectItem value="TRIMESTRALE">Trimestrale Ordinaria (+1% int.)</SelectItem>
                           <SelectItem value="SPECIALE_TRIMESTRALE">Speciale Trimestrale (senza int. ex art. 74)</SelectItem>
@@ -853,8 +854,8 @@ export default function AziendaDettaglioPage() {
                             ...prev,
                             regimeContabile: v,
                             ...(v === 'FORFETTARIO'
-                              ? { periodicitaIva: 'FORFETTARIO' }
-                              : prev.periodicitaIva === 'FORFETTARIO'
+                              ? { periodicitaIva: 'ESCLUSO' }
+                              : prev.periodicitaIva === 'FORFETTARIO' || prev.periodicitaIva === 'ESCLUSO'
                               ? { periodicitaIva: 'TRIMESTRALE' }
                               : {}),
                           }))
@@ -865,7 +866,7 @@ export default function AziendaDettaglioPage() {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="PROFESSIONISTI">Professionisti (Principio di Cassa)</SelectItem>
-                          <SelectItem value="FORFETTARIO">Forfettario (L. 190/2014 — Principio di Cassa, No IVA)</SelectItem>
+                          <SelectItem value="FORFETTARIO">Forfettario (L. 190/2014 — Principio di Cassa, Escluso IVA)</SelectItem>
                           <SelectItem value="SEMPLIFICATO">Imprese Semplificato (Registri IVA Cassa)</SelectItem>
                           <SelectItem value="ORDINARIO">Imprese Ordinario (Competenza Economica)</SelectItem>
                         </SelectContent>
@@ -874,11 +875,11 @@ export default function AziendaDettaglioPage() {
                   </div>
 
                   {/* Avviso automatico Regime Forfettario -> Principio di Cassa */}
-                  {form.regimeContabile === 'FORFETTARIO' && (
+                  {(form.regimeContabile === 'FORFETTARIO' || form.periodicitaIva === 'ESCLUSO') && (
                     <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                       <span>
-                        <strong>Regime Forfettario attivo (L. 190/2014):</strong> Periodicità IVA impostata su <strong>Forfettario</strong> e gestione fiscale <strong>per Cassa pura</strong> (ricavi e costi rilevano solo alla data di effettivo incasso/pagamento — Quadro LM / RS).
+                        <strong>Regime Forfettario / Escluso IVA (L. 190/2014):</strong> Periodicità IVA impostata su <strong>Escluso</strong> (nessuna liquidazione IVA) e gestione fiscale <strong>per Cassa pura</strong> (ricavi e costi rilevano solo alla data di effettivo incasso/pagamento — Quadro LM / RS).
                       </span>
                     </div>
                   )}
@@ -893,7 +894,7 @@ export default function AziendaDettaglioPage() {
                         <input
                           ref={atecoFileInputRef}
                           type="file"
-                          accept=".pdf,.txt"
+                          accept=".pdf,.csv,.txt"
                           className="hidden"
                           onChange={(e) => handleCaricaPdfAteco(e.target.files?.[0] || null)}
                         />
@@ -902,9 +903,9 @@ export default function AziendaDettaglioPage() {
                           disabled={caricandoPdfAteco}
                           onClick={() => atecoFileInputRef.current?.click()}
                           className="text-[10px] font-semibold text-blue-700 hover:text-blue-900 bg-white border border-blue-200 hover:bg-blue-50 px-1.5 py-0.5 rounded transition-colors"
-                          title="Carica il foglio PDF dei codici ATECO dello studio per popolare l'elenco a tendina"
+                          title="Carica un file PDF o CSV di codici ATECO aggiuntivi dello studio"
                         >
-                          {caricandoPdfAteco ? 'Caricamento...' : '📄 Carica PDF ATECO'}
+                          {caricandoPdfAteco ? 'Caricamento...' : '📄 Carica PDF/CSV ATECO'}
                         </button>
                       </div>
                       <Input

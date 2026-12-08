@@ -509,8 +509,8 @@ export function AziendaContabilitaTab({
               <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-xs py-1 px-2.5 font-medium">
                 Regime: {regimeAttuale === 'FORFETTARIO' ? 'FORFETTARIO (Principio di Cassa)' : regimeAttuale}
               </Badge>
-              <Badge className={regimeAttuale === 'FORFETTARIO' || periodicitaAttuale === 'FORFETTARIO' ? 'bg-emerald-100 text-emerald-800 border-emerald-200 text-xs py-1 px-2.5 font-medium' : 'bg-purple-100 text-purple-800 border-purple-200 text-xs py-1 px-2.5 font-medium'}>
-                IVA: {regimeAttuale === 'FORFETTARIO' || periodicitaAttuale === 'FORFETTARIO' ? 'Forfettario (Esente IVA — Per Cassa)' : periodicitaAttuale}
+              <Badge className={regimeAttuale === 'FORFETTARIO' || periodicitaAttuale === 'FORFETTARIO' || periodicitaAttuale === 'ESCLUSO' ? 'bg-emerald-100 text-emerald-800 border-emerald-200 text-xs py-1 px-2.5 font-medium' : 'bg-purple-100 text-purple-800 border-purple-200 text-xs py-1 px-2.5 font-medium'}>
+                IVA: {regimeAttuale === 'FORFETTARIO' || periodicitaAttuale === 'FORFETTARIO' || periodicitaAttuale === 'ESCLUSO' ? 'Escluso IVA — Forfettario (Per Cassa)' : periodicitaAttuale}
               </Badge>
               <Button
                 variant="outline"

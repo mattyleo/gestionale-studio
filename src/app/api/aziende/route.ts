@@ -137,9 +137,16 @@ export async function POST(request: Request) {
     // Predisposizione automatica di tutti i Registri IVA standard (A1, AS1, AI1, AR1, V1, V2, VS1, C1, CV1, R1)
     const registriIvaPredisposti = dati.registriIva ?? predisponiRegistriIvaAzienda()
 
+    // Se il cliente nasce come FORFETTARI, imposta automaticamente regime FORFETTARIO e periodicità IVA ESCLUSO
+    const isForfettario = dati.settoreAttivita === 'FORFETTARI' || dati.regimeContabile === 'FORFETTARIO'
+    const regimeContabileFinale = dati.regimeContabile || (isForfettario ? 'FORFETTARIO' : undefined)
+    const periodicitaIvaFinale = dati.periodicitaIva || (isForfettario ? 'ESCLUSO' : undefined)
+
     const azienda = await prisma.company.create({
       data: {
         ...dati,
+        ...(regimeContabileFinale ? { regimeContabile: regimeContabileFinale } : {}),
+        ...(periodicitaIvaFinale ? { periodicitaIva: periodicitaIvaFinale } : {}),
         pec: dati.pec || null,
         emailAmministrativa: dati.emailAmministrativa || null,
         codiceFiscale: dati.codiceFiscale?.trim().toUpperCase() || null,

@@ -1,7 +1,7 @@
 // src/app/api/ateco/route.ts
-// Gestione Tabella Codici ATECO dello Studio:
-// - GET: ricerca istantanea (autocomplete) per codice o descrizione tra i codici importati dal PDF del Dottore
-// - POST: caricamento foglio PDF codici ATECO con estrazione automatica di codici, descrizioni e coefficienti redditività
+// Gestione Tabella Codici ATECO dello Studio (ISTAT ATECO 2025 + 2022 + PDF/CSV personalizzati):
+// - GET: ricerca istantanea (autocomplete) per codice o descrizione tra i 3.364+ codici ufficiali ISTAT
+// - POST: caricamento foglio PDF/CSV/TXT codici ATECO con estrazione automatica di codici, descrizioni e coefficienti redditività
 
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -9,25 +9,57 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { assureDbSchemaAligned } from '@/lib/db-align'
 import { estraiTestoPulitoDaPdf } from '@/lib/pdf-text-extractor'
-import { LISTA_ATECO_COMUNI } from '@/lib/fiscal-intelligence'
+import ateco2025Catalog from '@/data/ateco-2025.json'
 import { Decimal } from 'decimal.js'
 
 interface AtecoParsed {
   codice: string
   descrizione: string
   coefficienteRedditivita: number | null
+  fonte?: string
+}
+
+const CATALOGO_UFFICIALE_ATECO = ateco2025Catalog as AtecoParsed[]
+
+let seedPromise: Promise<void> | null = null
+
+async function assicuraCatalogoAtecoCaricato() {
+  const count = await prisma.studioAtecoCode.count()
+  if (count >= 100 || CATALOGO_UFFICIALE_ATECO.length === 0) return
+
+  if (!seedPromise) {
+    seedPromise = (async () => {
+      const BATCH_SIZE = 500
+      for (let i = 0; i < CATALOGO_UFFICIALE_ATECO.length; i += BATCH_SIZE) {
+        const chunk = CATALOGO_UFFICIALE_ATECO.slice(i, i + BATCH_SIZE)
+        await prisma.studioAtecoCode.createMany({
+          data: chunk.map((a) => ({
+            codice: a.codice,
+            descrizione: a.descrizione.slice(0, 280),
+            coefficienteRedditivita:
+              a.coefficienteRedditivita != null ? new Decimal(a.coefficienteRedditivita) : null,
+            fonte: a.fonte || 'ISTAT ATECO 2025',
+          })),
+          skipDuplicates: true,
+        })
+      }
+    })().finally(() => {
+      seedPromise = null
+    })
+  }
+  await seedPromise
 }
 
 /**
  * Estrae codici ATECO (formato XX.XX.XX o XX.XX.X o XX.XX) e relative descrizioni
- * da un testo estratto da PDF (es. tabella ATECO 2025 / ISTAT / tabella coefficienti forfettari).
+ * da un testo estratto da PDF, CSV o TXT.
  */
 function estraiCodiciAtecoDaTesto(testo: string): AtecoParsed[] {
   const mappa = new Map<string, AtecoParsed>()
   const righe = testo.split(/\r?\n/)
 
-  // Pattern: inizio riga (o dopo spazi) con codice ATECO tipo 43.21.01 oppure 69.20.11 oppure 43.21
-  const rxRiga = /^\s*(\d{2}\.\d{2}(?:\.\d{1,2})?)\s*[-–:|]?\s*(.+)$/
+  // Pattern: inizio riga (o dopo separatore CSV) con codice ATECO tipo 43.21.01 oppure 69.20.11 oppure 43.21
+  const rxRiga = /^\s*["']?(\d{2}\.\d{2}(?:\.\d{1,2})?)["']?\s*[-–:|;,\t]?\s*["']?(.+?)["']?$/
 
   for (let i = 0; i < righe.length; i++) {
     const line = righe[i].trim()
@@ -55,14 +87,13 @@ function estraiCodiciAtecoDaTesto(testo: string): AtecoParsed[] {
           !rxRiga.test(nextLine) &&
           !/^(sezione|divisione|gruppo|classe|categoria|codice|pagina|\d+\s*$)/i.test(nextLine)
         ) {
-          // Aggiungi solo se la riga corrente sembra incompleta o molto corta
           if (resto.length < 45 && !resto.endsWith('.')) {
             resto = `${resto} ${nextLine}`.trim()
           }
         }
       }
 
-      const descrizione = resto.replace(/\s+/g, ' ').replace(/[-–:|]+$/, '').trim()
+      const descrizione = resto.replace(/\s+/g, ' ').replace(/[-–:|;]+$/, '').trim()
       if (descrizione.length >= 3) {
         mappa.set(codice, {
           codice,
@@ -82,40 +113,49 @@ export async function GET(request: Request) {
 
   try {
     await assureDbSchemaAligned()
-
-    // Auto-seed iniziale dei codici comuni se la tabella è ancora vuota
-    const count = await prisma.studioAtecoCode.count()
-    if (count === 0 && LISTA_ATECO_COMUNI.length > 0) {
-      await prisma.studioAtecoCode.createMany({
-        data: LISTA_ATECO_COMUNI.map((a) => ({
-          codice: a.codice,
-          descrizione: a.descrizione,
-          fonte: 'Predefinito Studio',
-        })),
-        skipDuplicates: true,
-      })
-    }
+    await assicuraCatalogoAtecoCaricato()
 
     const { searchParams } = new URL(request.url)
     const cerca = (searchParams.get('cerca') || '').trim()
 
-    const where = cerca
-      ? {
-          OR: [
-            { codice: { contains: cerca, mode: 'insensitive' as const } },
-            { descrizione: { contains: cerca, mode: 'insensitive' as const } },
-          ],
-        }
-      : {}
-
-    const [codici, totale] = await Promise.all([
-      prisma.studioAtecoCode.findMany({
-        where,
+    let codici: any[] = []
+    if (!cerca) {
+      codici = await prisma.studioAtecoCode.findMany({
         orderBy: { codice: 'asc' },
-        take: 40,
-      }),
-      prisma.studioAtecoCode.count(),
-    ])
+        take: 50,
+      })
+    } else {
+      // Prima i codici che iniziano esattamente con quanto digitato (es. "69.20")
+      const prefisso = await prisma.studioAtecoCode.findMany({
+        where: {
+          codice: { startsWith: cerca, mode: 'insensitive' },
+        },
+        orderBy: { codice: 'asc' },
+        take: 30,
+      })
+
+      const seen = new Set(prefisso.map((c) => c.codice))
+      const mancanti = Math.max(0, 50 - prefisso.length)
+
+      let altri: any[] = []
+      if (mancanti > 0) {
+        altri = await prisma.studioAtecoCode.findMany({
+          where: {
+            OR: [
+              { codice: { contains: cerca, mode: 'insensitive' } },
+              { descrizione: { contains: cerca, mode: 'insensitive' } },
+            ],
+            ...(seen.size > 0 ? { codice: { notIn: Array.from(seen) } } : {}),
+          },
+          orderBy: { codice: 'asc' },
+          take: mancanti,
+        })
+      }
+
+      codici = [...prefisso, ...altri]
+    }
+
+    const totale = await prisma.studioAtecoCode.count()
 
     return NextResponse.json({
       successo: true,
@@ -138,7 +178,7 @@ export async function POST(request: Request) {
     const formData = await request.formData()
     const file = formData.get('file') as File | null
     if (!file) {
-      return NextResponse.json({ error: 'Seleziona un file PDF contenente i codici ATECO.' }, { status: 400 })
+      return NextResponse.json({ error: 'Seleziona un file PDF o CSV contenente i codici ATECO.' }, { status: 400 })
     }
 
     const buffer = Buffer.from(await file.arrayBuffer())
@@ -155,27 +195,26 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            'Nessun codice ATECO riconosciuto nel PDF (formato atteso es. 43.21.01 seguito dalla descrizione). Verifica che il PDF contenga testo selezionabile.',
+            'Nessun codice ATECO riconosciuto nel file (formato atteso es. 43.21.01 seguito dalla descrizione). Verifica che il file contenga testo selezionabile.',
         },
         { status: 400 }
       )
     }
 
-    // Inserimento/aggiornamento rapido a blocchi
-    const fonte = `PDF: ${file.name}`
-    let salvati = 0
-
-    // Prima crea in blocco tutti i nuovi codici
-    await prisma.studioAtecoCode.createMany({
-      data: codiciEstratti.map((c) => ({
-        codice: c.codice,
-        descrizione: c.descrizione,
-        coefficienteRedditivita: c.coefficienteRedditivita != null ? new Decimal(c.coefficienteRedditivita) : null,
-        fonte,
-      })),
-      skipDuplicates: true,
-    })
-    salvati = codiciEstratti.length
+    const fonte = `File: ${file.name}`
+    const BATCH_SIZE = 500
+    for (let i = 0; i < codiciEstratti.length; i += BATCH_SIZE) {
+      const chunk = codiciEstratti.slice(i, i + BATCH_SIZE)
+      await prisma.studioAtecoCode.createMany({
+        data: chunk.map((c) => ({
+          codice: c.codice,
+          descrizione: c.descrizione,
+          coefficienteRedditivita: c.coefficienteRedditivita != null ? new Decimal(c.coefficienteRedditivita) : null,
+          fonte,
+        })),
+        skipDuplicates: true,
+      })
+    }
 
     // Aggiorna eventuali codici già esistenti che hanno nuova descrizione o coefficiente (max 300 in update rapido)
     for (const c of codiciEstratti.slice(0, 300)) {
@@ -195,13 +234,13 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       successo: true,
-      importati: salvati,
+      importati: codiciEstratti.length,
       totaleInArchivio,
       anteprima: codiciEstratti.slice(0, 10),
-      messaggio: `Importati ${salvati} codici ATECO da "${file.name}"! Ora sono tutti selezionabili automaticamente nel campo Codice ATECO.`,
+      messaggio: `Importati ${codiciEstratti.length} codici ATECO da "${file.name}"! Ora sono tutti selezionabili automaticamente nel campo Codice ATECO.`,
     })
   } catch (error: any) {
-    console.error('Errore POST ateco PDF:', error)
-    return NextResponse.json({ error: error.message || 'Errore importazione PDF ATECO' }, { status: 500 })
+    console.error('Errore POST ateco:', error)
+    return NextResponse.json({ error: error.message || 'Errore importazione ATECO' }, { status: 500 })
   }
 }
