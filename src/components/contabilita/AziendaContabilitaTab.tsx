@@ -59,6 +59,12 @@ import { useToast } from '@/hooks/use-toast'
 import { formatEuro, formatData } from '@/lib/utils'
 import { TABELLA_IVA_CGN, CodificaIvaCGN, trovaCodificaCgn } from '@/lib/cgn-tabelle-iva'
 import { REGISTRI_IVA_STANDARD, TIPI_SCRITTURE_NO_IVA, trovaRegistroIva, RegistroIvaDef } from '@/lib/registri-iva'
+import {
+  CAUSALI_CONTABILI,
+  CATEGORIE_CAUSALI_LABEL,
+  trovaCausaleContabile,
+  type CategoriaCausale,
+} from '@/lib/causali-contabili'
 
 interface AziendaContabilitaTabProps {
   aziendaId: string
@@ -108,6 +114,7 @@ export function AziendaContabilitaTab({
   const [openModalAudit, setOpenModalAudit] = React.useState(false)
   const [auditCaricamento, setAuditCaricamento] = React.useState(false)
   const [auditDati, setAuditDati] = React.useState<any>(null)
+  const [filtroCatCausale, setFiltroCatCausale] = React.useState<CategoriaCausale | 'TUTTE'>('TUTTE')
   const [formPN, setFormPN] = React.useState({
     dataRegistrazione: new Date().toISOString().split('T')[0],
     dataCompetenza: new Date().toISOString().split('T')[0],
@@ -131,8 +138,58 @@ export function AziendaContabilitaTab({
     aliquotaIva: '22',
     impostaIva: '',
     reverseCharge: false,
+    splitPayment: false,
+    causaleCodice: 'ACQ-ORD',
+    segnoIva: 1,
     note: '',
   })
+
+  const applicaCausaleContabile = React.useCallback(
+    (codice: string) => {
+      const c = trovaCausaleContabile(codice)
+      if (!c) return
+      const regDef = trovaRegistroIva(c.registroDefault)
+      const nextProt = datiContabili?.prossimiProtocolliPerRegistro?.[c.registroDefault] ?? 1
+      setFormPN((prev) => {
+        const impBase = parseFloat(prev.importoDare || prev.importoAvere || '0') || 0
+        const aliqStr = c.aliquotaDefault != null ? String(c.aliquotaDefault) : prev.aliquotaIva
+        const aliqNum = parseFloat(aliqStr) || 0
+        const nuovaIva =
+          c.isScritturaNoIva || aliqNum === 0
+            ? '0'
+            : impBase > 0
+            ? ((impBase * aliqNum) / 100).toFixed(2)
+            : prev.impostaIva
+
+        return {
+          ...prev,
+          causaleCodice: c.codice,
+          registroCodice: c.registroDefault,
+          tipoRegistro: regDef.tipo,
+          protocollo: String(nextProt),
+          descrizione: c.descrizione,
+          contoDareCodice: c.contoDareDefault?.codice || prev.contoDareCodice,
+          contoDareNome: c.contoDareDefault?.nome || prev.contoDareNome,
+          contoAvereCodice: c.contoAvereDefault?.codice || prev.contoAvereCodice,
+          contoAvereNome: c.contoAvereDefault?.nome || prev.contoAvereNome,
+          aliquotaIva: aliqStr,
+          impostaIva: nuovaIva,
+          naturaSdi: c.natureSdiConsigliate?.[0] || '',
+          isScritturaNoIva: Boolean(c.isScritturaNoIva),
+          reverseCharge:
+            c.meccanismo === 'REVERSE_CHARGE_SEMPL' ||
+            c.meccanismo === 'REVERSE_CHARGE_DOPPIA' ||
+            c.meccanismo === 'INTRA_UE_SEMPL' ||
+            c.meccanismo === 'INTRA_UE_DOPPIA' ||
+            c.meccanismo === 'NOTA_CREDITO_RC_DOPPIA',
+          splitPayment:
+            c.meccanismo === 'SPLIT_PAYMENT_ACQ' || c.meccanismo === 'NOTA_CREDITO_SP_DOPPIA',
+          segnoIva: c.segnoIva,
+        }
+      })
+    },
+    [datiContabili]
+  )
 
   // Avviso Preventivo in Tempo Reale dell'Agente Mastro (prima del salvataggio)
   const inlineWarning = React.useMemo(() => {
@@ -258,6 +315,9 @@ export function AziendaContabilitaTab({
         aliquotaIva: '22',
         impostaIva: '',
         reverseCharge: false,
+        splitPayment: false,
+        causaleCodice: formPN.causaleCodice || 'ACQ-ORD',
+        segnoIva: formPN.segnoIva ?? 1,
         note: '',
       })
       caricaContabilita()
@@ -797,13 +857,35 @@ export function AziendaContabilitaTab({
                           </TableCell>
 
                           {/* Causale / Descrizione */}
-                          <TableCell className="text-gray-900 max-w-xs truncate">
-                            {entry.descrizione}
-                            {entry.reverseCharge && (
-                              <Badge variant="outline" className="ml-1 text-[9px] text-purple-700 border-purple-300 bg-purple-50">
-                                Rev. Charge (TD16)
-                              </Badge>
-                            )}
+                          <TableCell className="text-gray-900 max-w-xs">
+                            <div className="truncate font-medium">{entry.descrizione}</div>
+                            <div className="flex flex-wrap gap-1 mt-0.5">
+                              {entry.causaleCodice && (
+                                <Badge variant="outline" className="text-[9px] font-mono text-slate-700 border-slate-300 bg-slate-50 px-1 py-0">
+                                  {entry.causaleCodice}
+                                </Badge>
+                              )}
+                              {(entry.segnoIva === -1 || entry.registroCodice === 'NCA1' || entry.registroCodice === 'NCV1') && (
+                                <Badge className="text-[9px] bg-rose-100 text-rose-800 border border-rose-300 px-1 py-0">
+                                  STORNO NC (−)
+                                </Badge>
+                              )}
+                              {entry.reverseCharge && (
+                                <Badge variant="outline" className="text-[9px] text-purple-700 border-purple-300 bg-purple-50 px-1 py-0">
+                                  Rev. Charge / Intra
+                                </Badge>
+                              )}
+                              {entry.splitPayment && (
+                                <Badge variant="outline" className="text-[9px] text-indigo-700 border-indigo-300 bg-indigo-50 px-1 py-0">
+                                  Split Payment
+                                </Badge>
+                              )}
+                              {entry.scritturaGemellaId && (
+                                <Badge variant="outline" className="text-[9px] text-sky-700 border-sky-300 bg-sky-50 px-1 py-0">
+                                  ⇄ Gemella collegata
+                                </Badge>
+                              )}
+                            </div>
                           </TableCell>
 
                           {/* Codice Registro */}
@@ -918,10 +1000,63 @@ export function AziendaContabilitaTab({
                   Regime &amp; Periodicità Studio
                 </p>
                 <p className="text-lg font-bold text-blue-900 mt-1">
-                  {periodicitaAttuale}
+                  {periodicitaAttuale === 'ESCLUSO' || periodicitaAttuale === 'FORFETTARIO'
+                    ? 'Escluso (Forfettario)'
+                    : periodicitaAttuale}
                 </p>
                 <p className="text-xs text-gray-500 mt-1">
                   {regimeAttuale}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Dettaglio Storni Note di Credito (NCA1 / NCV1), Reverse Charge & Split Payment */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <Card className="bg-rose-50/40 border-rose-200">
+              <CardContent className="p-3.5">
+                <p className="text-[11px] font-semibold text-rose-800 uppercase">Storno NC Vendite (NCV1)</p>
+                <p className="text-base font-bold text-rose-700 mt-0.5">
+                  − {formatEuro(datiContabili?.quadraturaIva?.stornoIvaVendite || 0)} IVA
+                </p>
+                <p className="text-[11px] text-rose-700/80">
+                  Imponibile stornato: {formatEuro(datiContabili?.quadraturaIva?.stornoImponibileVendite || 0)}
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-amber-50/40 border-amber-200">
+              <CardContent className="p-3.5">
+                <p className="text-[11px] font-semibold text-amber-800 uppercase">Storno NC Acquisti (NCA1)</p>
+                <p className="text-base font-bold text-amber-700 mt-0.5">
+                  − {formatEuro(datiContabili?.quadraturaIva?.stornoIvaAcquisti || 0)} IVA
+                </p>
+                <p className="text-[11px] text-amber-700/80">
+                  Imponibile stornato: {formatEuro(datiContabili?.quadraturaIva?.stornoImponibileAcquisti || 0)}
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-purple-50/40 border-purple-200">
+              <CardContent className="p-3.5">
+                <p className="text-[11px] font-semibold text-purple-800 uppercase">Integrazioni RC / Intra-UE</p>
+                <p className="text-base font-bold text-purple-700 mt-0.5">
+                  {formatEuro(datiContabili?.quadraturaIva?.ivaReverseChargeDebito || 0)} IVA
+                </p>
+                <p className="text-[11px] text-purple-700/80">
+                  Computata a debito e credito in liquidazione
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-indigo-50/40 border-indigo-200">
+              <CardContent className="p-3.5">
+                <p className="text-[11px] font-semibold text-indigo-800 uppercase">Split Payment Erario (Art. 17-ter)</p>
+                <p className="text-base font-bold text-indigo-700 mt-0.5">
+                  {formatEuro(datiContabili?.quadraturaIva?.ivaSplitPaymentErario || 0)} IVA
+                </p>
+                <p className="text-[11px] text-indigo-700/80">
+                  IVA scissione pagamenti da versare
                 </p>
               </CardContent>
             </Card>
@@ -1318,7 +1453,103 @@ export function AziendaContabilitaTab({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2 text-sm">
+          <div className="space-y-4 py-2 text-sm max-h-[74vh] overflow-y-auto pr-1">
+            {/* Causale Contabile Studio (determina registro, protocollo, segno storno e scrittura gemella) */}
+            <div className="p-3 bg-indigo-50/60 rounded-lg border border-indigo-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="pn-causaleCodice" className="text-xs font-bold text-indigo-950">
+                  Causale Contabile IVA *
+                </Label>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      ['TUTTE', 'Tutte'],
+                      ['ACQUISTI', 'Acquisti'],
+                      ['VENDITE', 'Vendite'],
+                      ['NOTE_CREDITO', 'Note Credito'],
+                      ['CORRISPETTIVI', 'Corrisp.'],
+                      ['SPECIALI_NO_IVA', 'Speciali/NO IVA'],
+                      ['FINANZIARIE', 'Cassa/Partite'],
+                    ] as Array<[CategoriaCausale | 'TUTTE', string]>
+                  ).map(([cat, lbl]) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setFiltroCatCausale(cat)}
+                      className={`text-[10px] px-2 py-0.5 rounded-full border transition-colors ${
+                        filtroCatCausale === cat
+                          ? 'bg-indigo-600 text-white border-indigo-600 font-semibold'
+                          : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <Select
+                value={formPN.causaleCodice}
+                onValueChange={(v) => applicaCausaleContabile(v)}
+              >
+                <SelectTrigger id="pn-causaleCodice" className="bg-white text-xs font-semibold">
+                  <SelectValue placeholder="Seleziona causale contabile..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-72">
+                  {CAUSALI_CONTABILI.filter(
+                    (c) => filtroCatCausale === 'TUTTE' || c.categoria === filtroCatCausale
+                  ).map((c) => (
+                    <SelectItem key={c.codice} value={c.codice} className="text-xs">
+                      <span className="font-mono font-bold text-indigo-800 mr-1.5">[{c.codice}]</span>
+                      {c.descrizione}
+                      <span className="ml-1.5 text-[10px] text-gray-500">→ {c.registroDefault}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              {(() => {
+                const cSel = trovaCausaleContabile(formPN.causaleCodice)
+                if (!cSel) return null
+                return (
+                  <div className="text-[11px] space-y-1.5 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline" className="text-[10px] bg-white border-indigo-300 text-indigo-900">
+                        Registro: {cSel.registroDefault}
+                      </Badge>
+                      <Badge variant="outline" className="text-[10px] bg-white border-gray-300 text-gray-700">
+                        Partita: {cSel.effettoPartita}
+                      </Badge>
+                      {cSel.segnoIva === -1 && (
+                        <Badge className="text-[10px] bg-rose-600 text-white">
+                          STORNO AUTOMATICO (−) — Inserire importi POSITIVI
+                        </Badge>
+                      )}
+                      {cSel.registroGemello && (
+                        <Badge className="text-[10px] bg-purple-600 text-white">
+                          ⇄ DOPPIA REGISTRAZIONE AUTOMATICA ({cSel.registroDefault} + {cSel.registroGemello})
+                        </Badge>
+                      )}
+                      {(cSel.meccanismo === 'REVERSE_CHARGE_SEMPL' || cSel.meccanismo === 'INTRA_UE_SEMPL') && (
+                        <Badge className="text-[10px] bg-purple-100 text-purple-900 border border-purple-300">
+                          Liquidazione IVA neutra automatica (Debito + Credito)
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-indigo-950/90 leading-snug">{cSel.noteOperative}</p>
+                    {cSel.registroGemello && (
+                      <div className="p-2 rounded bg-purple-50 border border-purple-200 text-purple-950">
+                        <strong>Automazione attiva:</strong> al salvataggio il gestionale registrerà sia la scrittura principale su{' '}
+                        <span className="font-mono font-bold">{cSel.registroDefault}</span> sia la scrittura gemella di integrazione/storno su{' '}
+                        <span className="font-mono font-bold">{cSel.registroGemello}</span> (conto transitorio{' '}
+                        <span className="font-mono">{cSel.contoTransitorioCodice}</span> — {cSel.contoTransitorioNome}).
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+            </div>
+
             {/* Registro di Destinazione & Protocollo */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-blue-50/50 rounded-lg border border-blue-100">
               <div className="space-y-1.5 sm:col-span-2">
@@ -1449,11 +1680,11 @@ export function AziendaContabilitaTab({
               </div>
             </div>
 
-            {/* Codice CGN e Raccordo SDI */}
+            {/* Codifica IVA e Raccordo SDI */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-2.5 bg-gray-50 rounded-lg border">
               <div className="space-y-1.5">
                 <Label htmlFor="pn-cgn" className="text-xs font-semibold text-gray-700">
-                  Codice IVA CGN / Prontuario Studio
+                  Codifica IVA / Prontuario Studio
                 </Label>
                 <Select
                   value={formPN.codiceIvaCgn}
@@ -1467,13 +1698,13 @@ export function AziendaContabilitaTab({
                         aliquotaIva: c.aliquotaPredefinita ? String(c.aliquotaPredefinita) : (c.naturaSdi ? '0' : '22'),
                         reverseCharge: c.ambito === 'REVERSE_CHARGE',
                         isScritturaNoIva: c.ambito === 'NO_IVA' || prev.isScritturaNoIva,
-                        note: prev.note || `Cod. CGN: ${c.codiceCgn} | ${c.norma}`,
+                        note: prev.note || `Cod. IVA: ${c.codiceCgn} | ${c.norma}`,
                       }))
                     }
                   }}
                 >
                   <SelectTrigger id="pn-cgn" className="text-xs bg-white">
-                    <SelectValue placeholder="Seleziona raccordo CGN / SDI..." />
+                    <SelectValue placeholder="Seleziona codifica IVA / Natura SDI..." />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="NO_IVA">NO_IVA — Causale 899 (Paghe, INPS, INAIL)</SelectItem>

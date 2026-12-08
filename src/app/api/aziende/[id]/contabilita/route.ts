@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma'
 import { assureDbSchemaAligned } from '@/lib/db-align'
 import { analizzaFiscaleCliente } from '@/lib/fiscal-intelligence'
 import { REGISTRI_IVA_STANDARD, TIPI_SCRITTURE_NO_IVA, trovaRegistroIva, predisponiRegistriIvaAzienda } from '@/lib/registri-iva'
+import { CAUSALI_CONTABILI, trovaCausaleContabile } from '@/lib/causali-contabili'
 import { Decimal } from 'decimal.js'
 
 interface DiagnosticaProtocolli {
@@ -178,8 +179,18 @@ export async function GET(
         select: {
           id: true,
           registroCodice: true,
+          tipoRegistro: true,
           protocollo: true,
           dataRegistrazione: true,
+          importoDare: true,
+          importoAvere: true,
+          impostaIva: true,
+          causaleCodice: true,
+          segnoIva: true,
+          reverseCharge: true,
+          splitPayment: true,
+          isScritturaNoIva: true,
+          scritturaGemellaId: true,
         },
       }),
     ])
@@ -191,23 +202,93 @@ export async function GET(
     // Auto-suggerimento fiscale assistente studio
     const suggerimento = analizzaFiscaleCliente(azienda)
 
-    // Calcolo riassuntivo Liquidazione IVA
+    // Calcolo riassuntivo Liquidazione IVA sull'intero anno fiscale (con storni Note di Credito NCA1/NCV1,
+    // Reverse Charge semplificato/doppia annotazione, Intra-UE e Split Payment)
     let totaleIvaDebito = 0
     let totaleImponibileVendite = 0
     for (const inv of azienda.invoices) {
-      totaleIvaDebito += Number(inv.totaleIva || 0)
-      totaleImponibileVendite += Number(inv.imponibile || 0)
+      const annoInv = inv.dataDocumento ? new Date(inv.dataDocumento).getFullYear() : annoAttivo
+      if (annoInv === annoAttivo) {
+        totaleIvaDebito += Number(inv.totaleIva || 0)
+        totaleImponibileVendite += Number(inv.imponibile || 0)
+      }
     }
 
     let totaleIvaCredito = 0
     let totaleImponibileAcquisti = 0
-    for (const entry of entries) {
-      if (entry.tipoRegistro === 'ACQUISTI' || entry.registroCodice?.startsWith('A')) {
-        totaleIvaCredito += Number(entry.impostaIva || 0)
-        totaleImponibileAcquisti += Number(entry.importoDare || 0)
-      } else if (entry.tipoRegistro === 'VENDITE' || entry.registroCodice?.startsWith('V') || entry.registroCodice?.startsWith('C')) {
-        totaleIvaDebito += Number(entry.impostaIva || 0)
-        totaleImponibileVendite += Number(entry.importoAvere || 0)
+    let stornoImponibileAcquisti = 0
+    let stornoIvaAcquisti = 0
+    let stornoImponibileVendite = 0
+    let stornoIvaVendite = 0
+    let ivaReverseChargeDebito = 0
+    let ivaSplitPaymentErario = 0
+
+    for (const entry of tutteEntriesAnno) {
+      if (entry.isScritturaNoIva) continue
+      const regCod = (entry.registroCodice || '').toUpperCase()
+      const causaleDef = trovaCausaleContabile(entry.causaleCodice)
+      // Determina segno IVA: -1 per registri Note di Credito (NCA1/NCV1) o causali di storno
+      const segno =
+        entry.segnoIva === 0
+          ? 0
+          : entry.segnoIva === -1 || regCod === 'NCA1' || regCod === 'NCV1' || causaleDef?.segnoIva === -1
+          ? -1
+          : 1
+
+      if (segno === 0) continue
+
+      const ivaVal = Math.abs(Number(entry.impostaIva || 0))
+      const impAcq = Math.abs(Number(entry.importoDare || entry.importoAvere || 0))
+      const impVen = Math.abs(Number(entry.importoAvere || entry.importoDare || 0))
+
+      const isAcquisto =
+        regCod === 'NCA1' || entry.tipoRegistro === 'ACQUISTI' || regCod.startsWith('A')
+      const isVendita =
+        regCod === 'NCV1' ||
+        entry.tipoRegistro === 'VENDITE' ||
+        entry.tipoRegistro === 'CORRISPETTIVI' ||
+        regCod.startsWith('V') ||
+        regCod.startsWith('C')
+
+      if (isAcquisto) {
+        if (segno === -1) {
+          // Nota di credito ricevuta (NCA1): riduce imponibile acquisti e IVA a credito
+          totaleIvaCredito -= ivaVal
+          totaleImponibileAcquisti -= impAcq
+          stornoIvaAcquisti += ivaVal
+          stornoImponibileAcquisti += impAcq
+        } else {
+          totaleIvaCredito += ivaVal
+          totaleImponibileAcquisti += impAcq
+
+          // Reverse Charge / Intra-UE in modalità SEMPLIFICATA (senza scrittura gemella su V2):
+          // computa automaticamente anche l'IVA a debito in liquidazione per mantenere la neutralità
+          const isSemplificato =
+            (causaleDef?.meccanismo === 'REVERSE_CHARGE_SEMPL' ||
+              causaleDef?.meccanismo === 'INTRA_UE_SEMPL') &&
+            !entry.scritturaGemellaId
+          if (isSemplificato && ivaVal > 0) {
+            totaleIvaDebito += ivaVal
+            ivaReverseChargeDebito += ivaVal
+          }
+        }
+      } else if (isVendita) {
+        if (segno === -1) {
+          // Nota di credito emessa (NCV1): riduce imponibile vendite e IVA a debito
+          totaleIvaDebito -= ivaVal
+          totaleImponibileVendite -= impVen
+          stornoIvaVendite += ivaVal
+          stornoImponibileVendite += impVen
+        } else {
+          totaleIvaDebito += ivaVal
+          totaleImponibileVendite += impVen
+          if (entry.reverseCharge && entry.scritturaGemellaId) {
+            ivaReverseChargeDebito += ivaVal
+          }
+          if (entry.splitPayment) {
+            ivaSplitPaymentErario += ivaVal
+          }
+        }
       }
     }
 
@@ -261,6 +342,7 @@ export async function GET(
         registriIva: azienda.registriIva || predisponiRegistriIvaAzienda(),
       },
       registriDisponibili: REGISTRI_IVA_STANDARD,
+      causaliDisponibili: CAUSALI_CONTABILI,
       tipiScrittureNoIva: TIPI_SCRITTURE_NO_IVA,
       conteggiPerRegistro,
       prossimiProtocolliPerRegistro,
@@ -273,10 +355,16 @@ export async function GET(
         totaleIvaDebito,
         totaleImponibileAcquisti,
         totaleIvaCredito,
+        stornoImponibileAcquisti,
+        stornoIvaAcquisti,
+        stornoImponibileVendite,
+        stornoIvaVendite,
+        ivaReverseChargeDebito,
+        ivaSplitPaymentErario,
         saldoIva,
         esito: saldoIva > 0 ? 'A_DEBITO' : saldoIva < 0 ? 'A_CREDITO' : 'A_PAREGGIO',
         fattureEmesseConteggio: azienda.invoices.length,
-        registrazioniTotali: entries.length,
+        registrazioniTotali: tutteEntriesAnno.length,
       },
       pianoConti,
       suggerimentoStudio: suggerimento,
@@ -383,7 +471,7 @@ export async function POST(
       })
     }
 
-    // ── 2. INSERIMENTO REGISTRAZIONE PRIMA NOTA / IVA ──
+    // ── 2. INSERIMENTO REGISTRAZIONE PRIMA NOTA / IVA CON MOTORE CAUSALI ──
     const {
       dataRegistrazione,
       dataCompetenza,
@@ -407,16 +495,26 @@ export async function POST(
       aliquotaIva,
       impostaIva,
       reverseCharge,
+      splitPayment,
+      causaleCodice,
+      segnoIva,
       note,
     } = body
 
-    if (!descrizione || !descrizione.trim()) {
+    const causaleDef = trovaCausaleContabile(causaleCodice)
+    const descrizioneFinale = (descrizione || causaleDef?.descrizione || '').trim()
+
+    if (!descrizioneFinale) {
       return NextResponse.json({ error: 'La causale / descrizione operazione è obbligatoria' }, { status: 400 })
     }
 
     const dataReg = dataRegistrazione ? new Date(dataRegistrazione) : new Date()
     const annoFiscale = anno ? parseInt(anno) : dataReg.getFullYear()
-    const codReg = (registroCodice || (tipoRegistro === 'VENDITE' ? 'V1' : tipoRegistro === 'CORRISPETTIVI' ? 'C1' : 'A1')).toUpperCase()
+    const codReg = (
+      registroCodice ||
+      causaleDef?.registroDefault ||
+      (tipoRegistro === 'VENDITE' ? 'V1' : tipoRegistro === 'CORRISPETTIVI' ? 'C1' : 'A1')
+    ).toUpperCase()
 
     // Calcolo Protocollo Automatico Progressivo (campo sempre obbligatorio per ordinamento stampa registri IVA)
     let protocolloAssegnato = protocollo ? parseInt(protocollo) : null
@@ -451,43 +549,156 @@ export async function POST(
       }
     }
 
-    // Determina tipo registro macro
+    // Determina tipo registro macro, segno IVA (-1 per Note di Credito su NCA1/NCV1) e flag speciali
     const regDef = trovaRegistroIva(codReg)
     const macroTipo = regDef.tipo || tipoRegistro || 'GENERALE'
+    const segnoFinale: number =
+      typeof segnoIva === 'number'
+        ? segnoIva
+        : causaleDef
+        ? causaleDef.segnoIva
+        : codReg === 'NCA1' || codReg === 'NCV1'
+        ? -1
+        : 1
 
-    const nuovaRegistrazione = await prisma.companyAccountingEntry.create({
-      data: {
-        companyId: params.id,
-        dataRegistrazione: dataReg,
-        dataCompetenza: dataCompetenza ? new Date(dataCompetenza) : dataReg,
-        numeroDocumento: numeroDocumento?.trim() || null,
-        dataDocumento: dataDocumento ? new Date(dataDocumento) : null,
-        descrizione: descrizione.trim(),
-        contoDareCodice: contoDareCodice?.trim() || null,
-        contoDareNome: contoDareNome?.trim() || null,
-        contoAvereCodice: contoAvereCodice?.trim() || null,
-        contoAvereNome: contoAvereNome?.trim() || null,
-        importoDare: new Decimal(Number(importoDare) || 0),
-        importoAvere: new Decimal(Number(importoAvere) || 0),
-        tipoRegistro: macroTipo,
-        registroCodice: codReg,
-        protocollo: protocolloAssegnato,
-        anno: annoFiscale,
-        codiceIvaCgn: codiceIvaCgn?.trim() || null,
-        naturaSdi: naturaSdi?.trim() || null,
-        anagraficaSoggetto: anagraficaSoggetto?.trim() || null,
-        isScritturaNoIva: Boolean(isScritturaNoIva),
-        aliquotaIva: aliquotaIva ? new Decimal(Number(aliquotaIva)) : null,
-        impostaIva: impostaIva ? new Decimal(Number(impostaIva)) : null,
-        reverseCharge: Boolean(reverseCharge),
-        note: note?.trim() || null,
-      },
+    const isReverse =
+      Boolean(reverseCharge) ||
+      causaleDef?.meccanismo === 'REVERSE_CHARGE_SEMPL' ||
+      causaleDef?.meccanismo === 'REVERSE_CHARGE_DOPPIA' ||
+      causaleDef?.meccanismo === 'INTRA_UE_SEMPL' ||
+      causaleDef?.meccanismo === 'INTRA_UE_DOPPIA' ||
+      causaleDef?.meccanismo === 'NOTA_CREDITO_RC_DOPPIA'
+
+    const isSplit =
+      Boolean(splitPayment) ||
+      causaleDef?.meccanismo === 'SPLIT_PAYMENT_ACQ' ||
+      causaleDef?.meccanismo === 'NOTA_CREDITO_SP_DOPPIA'
+
+    const isNoIva = Boolean(isScritturaNoIva) || Boolean(causaleDef?.isScritturaNoIva)
+
+    const generaGemella = Boolean(
+      causaleDef?.registroGemello &&
+        (causaleDef.meccanismo === 'REVERSE_CHARGE_DOPPIA' ||
+          causaleDef.meccanismo === 'INTRA_UE_DOPPIA' ||
+          causaleDef.meccanismo === 'SPLIT_PAYMENT_ACQ' ||
+          causaleDef.meccanismo === 'NOTA_CREDITO_RC_DOPPIA' ||
+          causaleDef.meccanismo === 'NOTA_CREDITO_SP_DOPPIA')
+    )
+
+    const importoDareNum = Math.abs(Number(importoDare) || 0)
+    const importoAvereNum = Math.abs(Number(importoAvere) || 0)
+    const impostaIvaNum = impostaIva != null && impostaIva !== '' ? Math.abs(Number(impostaIva) || 0) : null
+
+    const risultato = await prisma.$transaction(async (tx) => {
+      const principale = await tx.companyAccountingEntry.create({
+        data: {
+          companyId: params.id,
+          dataRegistrazione: dataReg,
+          dataCompetenza: dataCompetenza ? new Date(dataCompetenza) : dataReg,
+          numeroDocumento: numeroDocumento?.trim() || null,
+          dataDocumento: dataDocumento ? new Date(dataDocumento) : null,
+          descrizione: descrizioneFinale,
+          contoDareCodice: contoDareCodice?.trim() || causaleDef?.contoDareDefault?.codice || null,
+          contoDareNome: contoDareNome?.trim() || causaleDef?.contoDareDefault?.nome || null,
+          contoAvereCodice: contoAvereCodice?.trim() || causaleDef?.contoAvereDefault?.codice || null,
+          contoAvereNome: contoAvereNome?.trim() || causaleDef?.contoAvereDefault?.nome || null,
+          importoDare: new Decimal(importoDareNum),
+          importoAvere: new Decimal(importoAvereNum),
+          tipoRegistro: macroTipo,
+          registroCodice: codReg,
+          protocollo: protocolloAssegnato,
+          anno: annoFiscale,
+          codiceIvaCgn: codiceIvaCgn?.trim() || null,
+          naturaSdi: naturaSdi?.trim() || null,
+          anagraficaSoggetto: anagraficaSoggetto?.trim() || null,
+          isScritturaNoIva: isNoIva,
+          aliquotaIva: aliquotaIva != null && aliquotaIva !== '' ? new Decimal(Number(aliquotaIva)) : null,
+          impostaIva: impostaIvaNum != null ? new Decimal(impostaIvaNum) : null,
+          reverseCharge: isReverse,
+          splitPayment: isSplit,
+          causaleCodice: causaleDef?.codice || (causaleCodice?.trim() || null),
+          segnoIva: segnoFinale,
+          note: note?.trim() || null,
+        },
+      })
+
+      let gemella: any = null
+      if (generaGemella && causaleDef?.registroGemello) {
+        const regGem = causaleDef.registroGemello.toUpperCase()
+        const regGemDef = trovaRegistroIva(regGem)
+        const ultimoGem = await tx.companyAccountingEntry.findFirst({
+          where: {
+            companyId: params.id,
+            registroCodice: regGem,
+            anno: annoFiscale,
+          },
+          orderBy: { protocollo: 'desc' },
+        })
+        const protGem = (ultimoGem?.protocollo ?? 0) + 1
+        const imponibileGem = importoDareNum || importoAvereNum
+        const prefissoGem =
+          causaleDef.meccanismo === 'SPLIT_PAYMENT_ACQ'
+            ? '[Integrazione Split Payment]'
+            : causaleDef.meccanismo === 'INTRA_UE_DOPPIA'
+            ? '[Integrazione Intra-UE]'
+            : causaleDef.meccanismo === 'NOTA_CREDITO_RC_DOPPIA'
+            ? '[Storno Gemello RC/Intra]'
+            : causaleDef.meccanismo === 'NOTA_CREDITO_SP_DOPPIA'
+            ? '[Storno Gemello Split Payment]'
+            : '[Integrazione Reverse Charge]'
+
+        gemella = await tx.companyAccountingEntry.create({
+          data: {
+            companyId: params.id,
+            dataRegistrazione: dataReg,
+            dataCompetenza: dataCompetenza ? new Date(dataCompetenza) : dataReg,
+            numeroDocumento: numeroDocumento?.trim() || null,
+            dataDocumento: dataDocumento ? new Date(dataDocumento) : null,
+            descrizione: `${prefissoGem} ${descrizioneFinale}`,
+            contoDareCodice: causaleDef.contoTransitorioCodice || '8010',
+            contoDareNome: causaleDef.contoTransitorioNome || 'Conto transitorio integrazione IVA',
+            contoAvereCodice: isSplit ? '2215' : '2212',
+            contoAvereNome: isSplit ? 'Erario c/IVA Split Payment (art. 17-ter)' : 'IVA c/Vendite da Integrazione',
+            importoDare: new Decimal(imponibileGem),
+            importoAvere: new Decimal(imponibileGem),
+            tipoRegistro: regGemDef.tipo || 'VENDITE',
+            registroCodice: regGem,
+            protocollo: protGem,
+            anno: annoFiscale,
+            codiceIvaCgn: codiceIvaCgn?.trim() || null,
+            naturaSdi: naturaSdi?.trim() || null,
+            anagraficaSoggetto: anagraficaSoggetto?.trim() || null,
+            isScritturaNoIva: false,
+            aliquotaIva: aliquotaIva != null && aliquotaIva !== '' ? new Decimal(Number(aliquotaIva)) : null,
+            impostaIva: impostaIvaNum != null ? new Decimal(impostaIvaNum) : null,
+            reverseCharge: isReverse,
+            splitPayment: isSplit,
+            causaleCodice: causaleDef.codice,
+            segnoIva: segnoFinale,
+            scritturaGemellaId: principale.id,
+            note: `Scrittura gemella automatica collegata a ${codReg}/${protocolloAssegnato} (${annoFiscale})`,
+          },
+        })
+
+        // Collega bidirezionalmente principale -> gemella
+        await tx.companyAccountingEntry.update({
+          where: { id: principale.id },
+          data: { scritturaGemellaId: gemella.id },
+        })
+      }
+
+      return { principale, gemella }
     })
+
+    const msgGemella = risultato.gemella
+      ? ` + scrittura gemella automatica ${risultato.gemella.registroCodice}/${risultato.gemella.protocollo}`
+      : ''
 
     return NextResponse.json({
       successo: true,
-      registrazione: nuovaRegistrazione,
-      messaggio: `Scrittura contabile salvata con Protocollo ${codReg}/${protocolloAssegnato} anno ${annoFiscale}`,
+      registrazione: risultato.principale,
+      scritturaGemella: risultato.gemella,
+      messaggio: `Scrittura contabile salvata con Protocollo ${codReg}/${protocolloAssegnato}${msgGemella} (anno ${annoFiscale})`,
     })
   } catch (error: any) {
     console.error('Errore salvataggio prima nota:', error)
@@ -511,11 +722,37 @@ export async function DELETE(
       return NextResponse.json({ error: 'ID registrazione mancante' }, { status: 400 })
     }
 
-    await prisma.companyAccountingEntry.delete({
+    const esistente = await prisma.companyAccountingEntry.findFirst({
       where: { id: entryId, companyId: params.id },
+      select: { id: true, scritturaGemellaId: true },
     })
 
-    return NextResponse.json({ successo: true, messaggio: 'Registrazione eliminata' })
+    if (!esistente) {
+      return NextResponse.json({ error: 'Registrazione non trovata' }, { status: 404 })
+    }
+
+    // Se la registrazione è collegata ad una scrittura gemella (Reverse Charge / Intra / Split), elimina entrambe atomicamente
+    const idsDaEliminare = [esistente.id]
+    if (esistente.scritturaGemellaId) {
+      idsDaEliminare.push(esistente.scritturaGemellaId)
+    }
+
+    await prisma.companyAccountingEntry.deleteMany({
+      where: {
+        companyId: params.id,
+        OR: [
+          { id: { in: idsDaEliminare } },
+          { scritturaGemellaId: esistente.id },
+        ],
+      },
+    })
+
+    return NextResponse.json({
+      successo: true,
+      messaggio: esistente.scritturaGemellaId
+        ? 'Registrazione principale e scrittura gemella collegate eliminate.'
+        : 'Registrazione eliminata',
+    })
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }

@@ -12,6 +12,7 @@ export interface RegistroIvaDef {
   reverseCharge?: boolean
   intracomunitario?: boolean
   ventilazione?: boolean
+  isNotaCredito?: boolean
   isAttivoDefault: boolean
 }
 
@@ -57,8 +58,17 @@ export const REGISTRI_IVA_STANDARD: RegistroIvaDef[] = [
     codice: 'AD1',
     nome: 'Bollette Doganali',
     tipo: 'ACQUISTI',
-    descrizione: 'Importazioni da paesi Extra-UE con attestazione del tributo assolto in dogana (100DOG / 130DOG)',
+    descrizione: 'Importazioni da paesi Extra-UE con attestazione del tributo assolto in dogana',
     sezionaleDefault: 'AD1',
+    isAttivoDefault: true,
+  },
+  {
+    codice: 'NCA1',
+    nome: 'Note di Credito Acquisti (Ricevute)',
+    tipo: 'ACQUISTI',
+    descrizione: 'Registro separato per note di credito e storni ricevuti da fornitori (art. 26 DPR 633/72) a decurtazione dell\'IVA acquisti',
+    sezionaleDefault: 'NCA1',
+    isNotaCredito: true,
     isAttivoDefault: true,
   },
 
@@ -73,11 +83,20 @@ export const REGISTRI_IVA_STANDARD: RegistroIvaDef[] = [
   },
   {
     codice: 'V2',
-    nome: 'Vendite Intracomunitarie',
+    nome: 'Vendite Intra-UE & Integrazioni (RC / Split)',
     tipo: 'VENDITE',
-    descrizione: 'Cessioni di beni e servizi a soggetti passivi stabiliti in Stati membri UE (non imponibili art. 41)',
+    descrizione: 'Cessioni Intra-UE (art. 41) e scritture gemelle di integrazione Reverse Charge, Acquisti Intra-UE e Split Payment',
     sezionaleDefault: 'V2',
     intracomunitario: true,
+    isAttivoDefault: true,
+  },
+  {
+    codice: 'NCV1',
+    nome: 'Note di Credito Vendite (Emesse)',
+    tipo: 'VENDITE',
+    descrizione: 'Registro separato per note di credito emesse verso clienti e storni di integrazioni (art. 26 DPR 633/72) a decurtazione dell\'IVA vendite',
+    sezionaleDefault: 'NCV1',
+    isNotaCredito: true,
     isAttivoDefault: true,
   },
   {
