@@ -27,6 +27,7 @@ import {
   ShoppingBag,
   Brain,
   Database,
+  Landmark,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -75,6 +76,7 @@ export function Sidebar({ bozzeBadge = 0, daIncassareBadge = 0 }: SidebarProps) 
       ],
     },
     { href: '/pagamenti', label: 'Pagamenti', icon: CreditCard },
+    { href: '/f24', label: 'Modello F24', icon: Landmark },
     { href: '/archivi', label: 'Archivio Documenti', icon: FolderArchive },
     { href: '/programmi', label: 'Programmi Studio', icon: Monitor },
     { href: '/report', label: 'Report', icon: BarChart2 },
