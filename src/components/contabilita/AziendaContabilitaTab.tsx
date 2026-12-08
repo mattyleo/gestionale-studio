@@ -66,6 +66,7 @@ import {
   type CategoriaCausale,
 } from '@/lib/causali-contabili'
 import { TabelloneCorrispettiviView, LibroGiornaleView } from './CorrispettiviLibroGiornaleTabs'
+import { MascheraRegistrazioneVendite } from './MascheraRegistrazioneVendite'
 
 interface AziendaContabilitaTabProps {
   aziendaId: string
@@ -801,6 +802,9 @@ export function AziendaContabilitaTab({
           <TabsTrigger value="prima-nota" className="gap-1.5 text-xs">
             <FileSpreadsheet className="h-3.5 w-3.5" /> Registri IVA &amp; Prima Nota ({datiContabili?.primaNota?.length ?? 0})
           </TabsTrigger>
+          <TabsTrigger value="maschera-vendite" className="gap-1.5 text-xs font-semibold text-blue-800 data-[state=active]:bg-blue-50 data-[state=active]:text-blue-900">
+            <FileText className="h-3.5 w-3.5 text-blue-600" /> Registra Vendite
+          </TabsTrigger>
           <TabsTrigger value="corrispettivi" className="gap-1.5 text-xs">
             <Receipt className="h-3.5 w-3.5 text-emerald-600" /> Corrispettivi (C1)
           </TabsTrigger>
@@ -1152,6 +1156,30 @@ export function AziendaContabilitaTab({
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* 1a. TAB: MASCHERA OPERATIVA REGISTRAZIONE IVA VENDITE */}
+        <TabsContent value="maschera-vendite" className="space-y-4">
+          <MascheraRegistrazioneVendite
+            aziendaId={aziendaId}
+            regimeContabile={regimeAttuale}
+            prossimiProtocolli={datiContabili?.prossimiProtocolliPerRegistro}
+            pianoConti={datiContabili?.pianoConti}
+            ultimeVendite={(datiContabili?.libroGiornale || [])
+              .filter(
+                (e: any) =>
+                  e.tipoRegistro === 'VENDITE' ||
+                  e.registroCodice === 'V1' ||
+                  e.registroCodice === 'V2' ||
+                  e.registroCodice === 'NCV1'
+              )
+              .slice()
+              .reverse()}
+            onRegistrato={() => {
+              caricaContabilita()
+              onDatiAggiornati?.()
+            }}
+          />
         </TabsContent>
 
         {/* 1b. TAB: TABELLONE MENSILE CORRISPETTIVI (C1) */}
