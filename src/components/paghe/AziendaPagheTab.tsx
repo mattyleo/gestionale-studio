@@ -139,6 +139,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
   const [allegaPrivacy, setAllegaPrivacy] = React.useState(true)
   const [allegaTrattamentoIntegrativo, setAllegaTrattamentoIntegrativo] = React.useState(true)
   const [schedaCcnlScelta, setSchedaCcnlScelta] = React.useState<string>('AUTO')
+  const [testoLetteraModificabile, setTestoLetteraModificabile] = React.useState<string>('')
   const [overrideLettera, setOverrideLettera] = React.useState({
     retribuzioneLordaMensile: '',
     periodoProva: '',
@@ -381,14 +382,25 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
     setOpenLettera(true)
   }
 
-  // Stampa / PDF Fascicolo Completo (Lettera di Assunzione + Modello Trasparenza + Privacy Dipendente)
-  const handleStampaFascicoloAssunzione = () => {
-    if (!dipendenteLettera) return
+  // Pre-compila automaticamente il testo modificabile della lettera da UNILAV
+  React.useEffect(() => {
+    if (!openLettera || !dipendenteLettera) return
+    const modLettera = modelli.find((m) => m.codice === 'LETTERA_ASSUNZIONE')
+    setTestoLetteraModificabile(
+      compilaTemplatePaghe(modLettera?.contenuto || '', dati?.azienda, dipendenteLettera, overrideLettera)
+    )
+  }, [openLettera, dipendenteLettera, modelli, dati?.azienda, overrideLettera])
+
+  // Costruttore HTML Fascicolo Completo (usato sia per Stampa PDF sia per Download Word/LibreOffice .doc)
+  const costruisciHtmlFascicolo = (perWord = false) => {
+    if (!dipendenteLettera) return ''
     const modLettera = modelli.find((m) => m.codice === 'LETTERA_ASSUNZIONE')
     const modTrasp = modelli.find((m) => m.codice === 'MODELLO_TRASPARENZA')
     const modPriv = modelli.find((m) => m.codice === 'PRIVACY_DIPENDENTE')
 
-    const testoLettera = compilaTemplatePaghe(modLettera?.contenuto || '', dati?.azienda, dipendenteLettera, overrideLettera)
+    const testoLettera =
+      testoLetteraModificabile.trim() ||
+      compilaTemplatePaghe(modLettera?.contenuto || '', dati?.azienda, dipendenteLettera, overrideLettera)
     const testoTrasp = allegaTrasparenza && modTrasp
       ? compilaTemplatePaghe(modTrasp.contenuto, dati?.azienda, dipendenteLettera, overrideLettera)
       : null
@@ -414,10 +426,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
       </div>
     `
 
-    const win = window.open('', '_blank')
-    if (!win) return
-
-    win.document.write(`
+    return `
       <!DOCTYPE html>
       <html lang="it">
       <head>
@@ -442,14 +451,14 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
         </style>
       </head>
       <body>
-        <div class="no-print" style="background:#eff6ff;border:1px solid #93c5fd;padding:10px 14px;border-radius:8px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;">
+        ${!perWord ? `<div class="no-print" style="background:#eff6ff;border:1px solid #93c5fd;padding:10px 14px;border-radius:8px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;">
           <span style="font-size:12px;color:#1e3a8a;font-weight:600;">
             Fascicolo pronto: Lettera di Assunzione${testoTrasp ? ' + Decreto Trasparenza (D.Lgs. 104/2022)' : ''}${testoPriv ? ' + Privacy GDPR' : ''}${allegaTrattamentoIntegrativo ? ' + Trattamento Integrativo (D.L. 3/2020)' : ''}
           </span>
           <button onclick="window.print()" style="background:#1d4ed8;color:#fff;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;">
             Stampa / Salva come PDF
           </button>
-        </div>
+        </div>` : ''}
 
         <div class="page">
           <div class="intestazione">
@@ -504,8 +513,32 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
         </div>` : ''}
       </body>
       </html>
-    `)
+    `
+  }
+
+  const handleStampaFascicoloAssunzione = () => {
+    const html = costruisciHtmlFascicolo(false)
+    if (!html) return
+    const win = window.open('', '_blank')
+    if (!win) return
+    win.document.write(html)
     win.document.close()
+  }
+
+  const handleScaricaWordFascicolo = () => {
+    const html = costruisciHtmlFascicolo(true)
+    if (!html || !dipendenteLettera) return
+    const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `Fascicolo_Assunzione_${dipendenteLettera.cognome}_${dipendenteLettera.nome}.doc`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast({
+      title: '✅ Fascicolo scaricato in formato modificabile (.doc)',
+      description: 'Puoi aprirlo e modificarlo liberamente con LibreOffice Writer (Ubuntu) o Microsoft Word.',
+    })
   }
 
   // Editor Modelli Studio
@@ -1274,7 +1307,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
           MODAL 3: GENERATORE LETTERA DI ASSUNZIONE + ALLEGATI AUTOMATICI
          ───────────────────────────────────────────────────────────── */}
       <Dialog open={openLettera} onOpenChange={setOpenLettera}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-w-3xl max-h-[88vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-blue-900">
               <FileCheck2 className="h-5 w-5 text-blue-600" />
@@ -1314,6 +1347,24 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                 onChange={(e) => setOverrideLettera({ ...overrideLettera, noteRetribuzione: e.target.value })}
                 placeholder="es. Oltre superminimo individuale di € 200,00..."
                 className="text-xs"
+              />
+            </div>
+
+            {/* Editor Modificabile Lettera di Assunzione (lavorabile direttamente prima della stampa o export .doc) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label className="font-bold text-blue-950">
+                  Testo Lettera di Assunzione (Lavorabile e modificabile liberamente)
+                </Label>
+                <span className="text-[10px] text-gray-500">
+                  Puoi aggiungere clausole particolari, turni, patti o differenziazioni qui sotto
+                </span>
+              </div>
+              <textarea
+                rows={9}
+                value={testoLetteraModificabile}
+                onChange={(e) => setTestoLetteraModificabile(e.target.value)}
+                className="w-full rounded-md border border-blue-200 bg-white p-2.5 text-xs font-sans leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
 
@@ -1406,9 +1457,19 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
             >
               Modifica Testi Standard
             </Button>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => setOpenLettera(false)}>
                 Chiudi
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleScaricaWordFascicolo}
+                className="border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold"
+              >
+                <FileText className="h-3.5 w-3.5 mr-1.5" />
+                Scarica Word / LibreOffice (.doc)
               </Button>
               <Button
                 size="sm"
@@ -1416,7 +1477,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                 className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
               >
                 <Printer className="h-3.5 w-3.5 mr-1.5" />
-                Genera &amp; Stampa Fascicolo PDF
+                Stampa Fascicolo PDF
               </Button>
             </div>
           </DialogFooter>
