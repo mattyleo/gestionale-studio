@@ -393,6 +393,39 @@ export async function GET(
         fattureEmesseConteggio: azienda.invoices.length,
         registrazioniTotali: tutteEntriesAnno.length,
       },
+      monitoraggioForfettario:
+        regime === 'FORFETTARIO'
+          ? (() => {
+              const ricaviAnno = Math.max(0, Number(totaleImponibileVendite.toFixed(2)))
+              const sogliaOrdinaria = 85000
+              const sogliaImmediata = 100000
+              const percentualeSu85k = Number(((ricaviAnno / sogliaOrdinaria) * 100).toFixed(1))
+              const residuo85k = Number(Math.max(0, sogliaOrdinaria - ricaviAnno).toFixed(2))
+              const residuo100k = Number(Math.max(0, sogliaImmediata - ricaviAnno).toFixed(2))
+              let livello: 'OK' | 'ATTENZIONE' | 'SUPERATA_85K' | 'SUPERATA_100K' = 'OK'
+              let messaggio = `Ricavi dell'anno ${annoAttivo} entro la soglia forfettaria (€ ${residuo85k.toLocaleString('it-IT', { minimumFractionDigits: 2 })} residui prima di € 85.000).`
+              if (ricaviAnno > sogliaImmediata) {
+                livello = 'SUPERATA_100K'
+                messaggio = `ALERT CRITICO: Superata la soglia di € 100.000! Decadenza IMMEDIATA dal Regime Forfettario in corso d'anno ${annoAttivo} con obbligo di addebito IVA dalla fattura che ha determinato il superamento (art. 1 c. 71 L. 190/2014).`
+              } else if (ricaviAnno > sogliaOrdinaria) {
+                livello = 'SUPERATA_85K'
+                messaggio = `ALERT SOGLIA € 85.000 SUPERATA: il contribuente resta forfettario fino al 31/12/${annoAttivo} (salvo superamento di € 100.000), ma uscirà dal regime dal 1° gennaio ${annoAttivo + 1}.`
+              } else if (ricaviAnno >= 68000) {
+                livello = 'ATTENZIONE'
+                messaggio = `ATTENZIONE (${percentualeSu85k}% della soglia): avvicinamento al limite di € 85.000 (residuo € ${residuo85k.toLocaleString('it-IT', { minimumFractionDigits: 2 })}). Monitorare attentamente gli incassi prima di fine anno.`
+              }
+              return {
+                ricaviAnno,
+                sogliaOrdinaria,
+                sogliaImmediata,
+                percentualeSu85k,
+                residuo85k,
+                residuo100k,
+                livello,
+                messaggio,
+              }
+            })()
+          : null,
       pianoConti,
       suggerimentoStudio: suggerimento,
     })

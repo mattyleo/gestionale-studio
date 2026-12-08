@@ -745,6 +745,56 @@ export function AziendaContabilitaTab({
         </CardContent>
       </Card>
 
+      {/* Alert Automatico Monitoraggio Soglie Regime Forfettario (€ 85.000 / € 100.000 — L. 190/2014) */}
+      {datiContabili?.monitoraggioForfettario && (() => {
+        const mf = datiContabili.monitoraggioForfettario
+        const pct = Math.min(100, Math.round((mf.ricaviAnno / mf.sogliaImmediata) * 100))
+        const stile =
+          mf.livello === 'SUPERATA_100K'
+            ? 'bg-red-50 border-red-400 text-red-950'
+            : mf.livello === 'SUPERATA_85K'
+            ? 'bg-orange-50 border-orange-400 text-orange-950'
+            : mf.livello === 'ATTENZIONE'
+            ? 'bg-amber-50 border-amber-400 text-amber-950'
+            : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+        const barColor =
+          mf.livello === 'SUPERATA_100K'
+            ? 'bg-red-600'
+            : mf.livello === 'SUPERATA_85K'
+            ? 'bg-orange-500'
+            : mf.livello === 'ATTENZIONE'
+            ? 'bg-amber-500'
+            : 'bg-emerald-600'
+
+        return (
+          <Card className={`border-2 ${stile}`}>
+            <CardContent className="p-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-sm">
+                  {mf.livello === 'OK' ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  ) : (
+                    <AlertCircle className="h-4 w-4 text-red-600" />
+                  )}
+                  <span>Monitoraggio Soglie Regime Forfettario (Anno {filtroAnno})</span>
+                </div>
+                <div className="flex items-center gap-2 text-xs font-mono font-bold">
+                  <span>Ricavi: {formatEuro(mf.ricaviAnno)}</span>
+                  <span className="text-gray-400">|</span>
+                  <span>Soglia 85k: {mf.percentualeSu85k}%</span>
+                  <span className="text-gray-400">|</span>
+                  <span>Limite 100k: {formatEuro(mf.residuo100k)} residui</span>
+                </div>
+              </div>
+              <div className="w-full h-2.5 bg-white/80 rounded-full overflow-hidden border">
+                <div className={`h-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
+              </div>
+              <p className="text-xs leading-snug">{mf.messaggio}</p>
+            </CardContent>
+          </Card>
+        )
+      })()}
+
       {/* Sotto-Tabs: Registri IVA & Prima Nota | Liquidazione IVA | Piano dei Conti | Flussi AdE | Tabelle CGN */}
       <Tabs value={sottoTab} onValueChange={setSottoTab} className="space-y-4">
         <TabsList className="bg-gray-100 p-1 rounded-lg flex flex-wrap h-auto gap-1">

@@ -918,7 +918,7 @@ export default function AziendaDettaglioPage() {
                         <SelectContent>
                           <SelectItem value="PROFESSIONISTI">Professionisti (Principio di Cassa)</SelectItem>
                           <SelectItem value="FORFETTARIO">Forfettario (L. 190/2014 — Principio di Cassa, Escluso IVA)</SelectItem>
-                          <SelectItem value="SEMPLIFICATO">Imprese Semplificato (Registri IVA Cassa)</SelectItem>
+                          <SelectItem value="SEMPLIFICATO">Imprese Semplificato (Principio di Cassa / Presunzione Art. 18 c. 5)</SelectItem>
                           <SelectItem value="SRLS_MICRO">SRLS / Microimprese (Bilancio Super-Semplificato Art. 2435-ter)</SelectItem>
                           <SelectItem value="ORDINARIO">Imprese Ordinario PMI (CEE — Competenza Economica)</SelectItem>
                         </SelectContent>
