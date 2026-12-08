@@ -114,6 +114,149 @@ export function AziendaContabilitaTab({
   const [openModalAudit, setOpenModalAudit] = React.useState(false)
   const [auditCaricamento, setAuditCaricamento] = React.useState(false)
   const [auditDati, setAuditDati] = React.useState<any>(null)
+
+  // Modale Riclassificazione Fiscale Automatica (Quadro RG / LM / RE / RF + ISA + Notebook IA)
+  const [openModalRiclassifica, setOpenModalRiclassifica] = React.useState(false)
+  const [caricandoRiclassifica, setCaricandoRiclassifica] = React.useState(false)
+  const [datiRiclassifica, setDatiRiclassifica] = React.useState<any>(null)
+
+  const handleApriRiclassificaFiscale = async () => {
+    setOpenModalRiclassifica(true)
+    setCaricandoRiclassifica(true)
+    try {
+      const res = await fetch(`/api/aziende/${aziendaId}/contabilita/riclassifica-fiscale`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ anno: parseInt(filtroAnno || String(new Date().getFullYear()), 10) }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      setDatiRiclassifica(json)
+    } catch (e: any) {
+      toast({
+        title: 'Errore riclassificazione fiscale',
+        description: e.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setCaricandoRiclassifica(false)
+    }
+  }
+
+  const stampaProspettoRiclassifica = () => {
+    const r = datiRiclassifica?.riclassifica
+    if (!r) return
+    const refs = datiRiclassifica?.riferimentiNotebook || []
+    const w = window.open('', '_blank')
+    if (!w) return
+
+    const renderRighi = (rows: any[]) =>
+      rows
+        .map(
+          (row) => `
+        <tr style="${row.evidenzia ? 'background:#eef2ff;font-weight:700;' : ''}">
+          <td style="font-family:monospace;font-weight:700;width:90px;">${row.rigo}</td>
+          <td>
+            <div>${row.descrizione}</div>
+            ${row.contiCollegati?.length ? `<div style="font-size:10px;color:#475569;margin-top:2px;">Conti: ${row.contiCollegati.join(' • ')}</div>` : ''}
+          </td>
+          <td style="text-align:right;font-family:monospace;white-space:nowrap;width:130px;">${
+            row.rigo === 'LM21' ? `${row.importo}%` : `€ ${Number(row.importo || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          }</td>
+        </tr>`
+        )
+        .join('')
+
+    w.document.write(`
+      <!doctype html>
+      <html lang="it">
+        <head>
+          <meta charset="utf-8" />
+          <title>Riclassificazione Fiscale ${r.quadroPrincipale} + ISA — ${r.azienda.ragioneSociale} (${r.anno})</title>
+          <style>
+            body { font-family: Arial, sans-serif; color: #0f172a; margin: 22px; font-size: 12px; }
+            h1 { font-size: 18px; margin: 0 0 4px 0; color: #1e3a8a; }
+            h2 { font-size: 14px; margin: 18px 0 8px 0; padding: 5px 8px; background: #f1f5f9; border-left: 4px solid #1d4ed8; }
+            .meta { display: flex; justify-content: space-between; border-bottom: 2px solid #cbd5e1; padding-bottom: 10px; margin-bottom: 14px; font-size: 11px; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+            th, td { border: 1px solid #cbd5e1; padding: 6px 8px; vertical-align: top; }
+            th { background: #e2e8f0; text-align: left; font-size: 11px; }
+            .box { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 10px; margin-bottom: 10px; font-size: 11px; }
+            .warn { background: #fffbeb; border-left: 4px solid #d97706; padding: 7px 10px; margin-bottom: 8px; font-size: 11px; }
+            @media print { body { margin: 10mm; } }
+          </style>
+        </head>
+        <body>
+          <div class="meta">
+            <div>
+              <h1>PROSPETTO RICLASSIFICAZIONE FISCALE &amp; ISA — ANNO ${r.anno}</h1>
+              <div><strong>${r.azienda.ragioneSociale}</strong> — P.IVA: ${r.azienda.partitaIva || 'N/D'} — C.F.: ${r.azienda.codiceFiscale || 'N/D'}</div>
+              <div>Regime: <strong>${r.azienda.regimeContabile}</strong> • ATECO: <strong>${r.azienda.codiceAteco || 'N/D'}</strong> ${r.azienda.descrizioneAteco ? `(${r.azienda.descrizioneAteco})` : ''}</div>
+            </div>
+            <div style="text-align:right;">
+              <div>Data stampa: ${new Date().toLocaleDateString('it-IT')}</div>
+              <div>Quadro Modello Redditi: <strong>${r.quadroPrincipale}</strong></div>
+              <div>Prospetto ISA: <strong>${r.quadroIsa}</strong></div>
+            </div>
+          </div>
+
+          <h2>1. Conto Economico Civilistico Sintetico (${r.anno})</h2>
+          <div class="box">
+            <strong>Totale Ricavi / Compensi:</strong> € ${Number(r.contoEconomico.totaleRicavi).toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+            &nbsp;&nbsp;|&nbsp;&nbsp;
+            <strong>Totale Costi:</strong> € ${Number(r.contoEconomico.totaleCosti).toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+            &nbsp;&nbsp;|&nbsp;&nbsp;
+            <strong>Risultato Civilistico:</strong> € ${Number(r.contoEconomico.risultatoCivilistico).toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+          </div>
+
+          <h2>2. ${r.titoloQuadroPrincipale}</h2>
+          <table>
+            <thead><tr><th>Rigo</th><th>Descrizione Rigo &amp; Conti Sorgente</th><th style="text-align:right;">Importo (€)</th></tr></thead>
+            <tbody>${renderRighi(r.righiDichiarativi)}</tbody>
+          </table>
+
+          <h2>3. ${r.titoloQuadroIsa}</h2>
+          <table>
+            <thead><tr><th>Rigo ISA</th><th>Descrizione Voce ISA &amp; Conti Sorgente</th><th style="text-align:right;">Importo (€)</th></tr></thead>
+            <tbody>${renderRighi(r.righiIsa)}</tbody>
+          </table>
+
+          ${
+            r.avvisiFiscali?.length
+              ? `<h2>4. Avvisi di Verifica Fiscale per il Professionista</h2>${r.avvisiFiscali
+                  .map((a: string) => `<div class="warn">${a}</div>`)
+                  .join('')}`
+              : ''
+          }
+
+          ${
+            refs.length
+              ? `<h2>5. Riferimenti Estratti dal Notebook IA dello Studio (Istruzioni AdE)</h2>${refs
+                  .map(
+                    (ref: any) =>
+                      `<div class="box"><strong>${ref.titolo}</strong> (${ref.fonte}): «...${ref.estratto}...»</div>`
+                  )
+                  .join('')}`
+              : ''
+          }
+          <script>window.print();</script>
+        </body>
+      </html>
+    `)
+    w.document.close()
+  }
+
+  const esportaJsonRiclassifica = () => {
+    if (!datiRiclassifica?.riclassifica) return
+    const r = datiRiclassifica.riclassifica
+    const blob = new Blob([JSON.stringify(r, null, 2)], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `riclassifica_${r.quadroPrincipale}_ISA_${r.azienda.ragioneSociale.replace(/[^a-zA-Z0-9]/g, '_')}_${r.anno}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
   const [filtroCatCausale, setFiltroCatCausale] = React.useState<CategoriaCausale | 'TUTTE'>('TUTTE')
   const [formPN, setFormPN] = React.useState({
     dataRegistrazione: new Date().toISOString().split('T')[0],
@@ -579,6 +722,15 @@ export function AziendaContabilitaTab({
                 className="text-xs"
               >
                 <RefreshCw className="h-3.5 w-3.5 mr-1" /> Ricarica
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleApriRiclassificaFiscale}
+                className="border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-semibold text-xs shadow-sm"
+                title="Riclassifica automaticamente il Conto Economico in Quadro RG / LM / RE / RF e Prospetto ISA pronti per la stampa"
+              >
+                <Sparkles className="h-3.5 w-3.5 mr-1 text-emerald-700" /> Riclassifica RG/LM/ISA
               </Button>
               <Button
                 size="sm"
@@ -2060,6 +2212,207 @@ export function AziendaContabilitaTab({
               size="sm"
               onClick={() => setOpenModalAudit(false)}
               className="bg-gray-900 text-white text-xs px-4 ml-auto"
+            >
+              Chiudi
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─────────────────────────────────────────────────────────────
+          MODAL: RICLASSIFICAZIONE FISCALE AUTOMATICA (RG / LM / RE / RF + ISA)
+         ───────────────────────────────────────────────────────────── */}
+      <Dialog open={openModalRiclassifica} onOpenChange={setOpenModalRiclassifica}>
+        <DialogContent className="max-w-4xl max-h-[88vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-lg text-emerald-950">
+              <Sparkles className="h-5 w-5 text-emerald-600" />
+              Riclassificazione Fiscale Dichiarativi &amp; ISA — {aziendaNome} (Anno {filtroAnno})
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Rielaborazione automatica dal Conto Economico Civilistico ai righi del Modello Redditi (Quadro RG / LM / RE / RF) e Prospetto ISA, con raccordo al Notebook IA dello Studio (istruzioni Agenzia delle Entrate).
+            </DialogDescription>
+          </DialogHeader>
+
+          {caricandoRiclassifica ? (
+            <div className="py-12 text-center text-sm text-gray-500">
+              <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-emerald-600" />
+              Elaborazione Conto Economico, righi dichiarativi e ricerca istruzioni nel Notebook IA...
+            </div>
+          ) : datiRiclassifica?.riclassifica ? (
+            <div className="space-y-4 text-xs">
+              {/* Sintesi Conto Economico Civilistico */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Card className="border-l-4 border-l-emerald-500">
+                  <CardContent className="p-3">
+                    <p className="text-[11px] text-gray-500 uppercase font-semibold">Totale Ricavi / Compensi</p>
+                    <p className="text-lg font-bold text-emerald-700">
+                      {formatEuro(datiRiclassifica.riclassifica.contoEconomico.totaleRicavi)}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card className="border-l-4 border-l-amber-500">
+                  <CardContent className="p-3">
+                    <p className="text-[11px] text-gray-500 uppercase font-semibold">Totale Costi Contabili</p>
+                    <p className="text-lg font-bold text-amber-700">
+                      {formatEuro(datiRiclassifica.riclassifica.contoEconomico.totaleCosti)}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card className="border-l-4 border-l-blue-600">
+                  <CardContent className="p-3">
+                    <p className="text-[11px] text-gray-500 uppercase font-semibold">Risultato Civilistico</p>
+                    <p className="text-lg font-bold text-blue-900">
+                      {formatEuro(datiRiclassifica.riclassifica.contoEconomico.risultatoCivilistico)}
+                    </p>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Tabella Quadro Dichiarativo Principale (RG / LM / RE / RF) */}
+              <div className="border rounded-lg overflow-hidden">
+                <div className="bg-blue-50 px-3 py-2 border-b font-bold text-blue-950 flex items-center justify-between">
+                  <span>{datiRiclassifica.riclassifica.titoloQuadroPrincipale}</span>
+                  <Badge className="bg-blue-700 text-white text-[10px]">
+                    Quadro {datiRiclassifica.riclassifica.quadroPrincipale}
+                  </Badge>
+                </div>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-gray-50 text-[11px]">
+                      <TableHead className="w-24">Rigo</TableHead>
+                      <TableHead>Descrizione &amp; Conti Sorgente</TableHead>
+                      <TableHead className="text-right w-32">Importo</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {datiRiclassifica.riclassifica.righiDichiarativi.map((r: any) => (
+                      <TableRow key={r.rigo} className={r.evidenzia ? 'bg-indigo-50/60 font-semibold' : ''}>
+                        <TableCell className="font-mono font-bold text-blue-800">{r.rigo}</TableCell>
+                        <TableCell>
+                          <div className="text-gray-900">{r.descrizione}</div>
+                          {r.contiCollegati?.length > 0 && (
+                            <div className="text-[10px] text-gray-500 mt-0.5">
+                              {r.contiCollegati.join(' • ')}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right font-mono font-bold">
+                          {r.rigo === 'LM21' ? `${r.importo}%` : formatEuro(r.importo)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {/* Tabella Prospetto Contabile ISA (Quadro F / Quadro G) */}
+              <div className="border rounded-lg overflow-hidden">
+                <div className="bg-emerald-50 px-3 py-2 border-b font-bold text-emerald-950 flex items-center justify-between">
+                  <span>{datiRiclassifica.riclassifica.titoloQuadroIsa}</span>
+                  <Badge className="bg-emerald-700 text-white text-[10px]">
+                    ISA {datiRiclassifica.riclassifica.quadroIsa}
+                  </Badge>
+                </div>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-gray-50 text-[11px]">
+                      <TableHead className="w-24">Rigo ISA</TableHead>
+                      <TableHead>Descrizione &amp; Conti Sorgente</TableHead>
+                      <TableHead className="text-right w-32">Importo</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {datiRiclassifica.riclassifica.righiIsa.map((r: any) => (
+                      <TableRow key={r.rigo} className={r.evidenzia ? 'bg-emerald-50/50 font-semibold' : ''}>
+                        <TableCell className="font-mono font-bold text-emerald-800">{r.rigo}</TableCell>
+                        <TableCell>
+                          <div className="text-gray-900">{r.descrizione}</div>
+                          {r.contiCollegati?.length > 0 && (
+                            <div className="text-[10px] text-gray-500 mt-0.5">
+                              {r.contiCollegati.join(' • ')}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right font-mono font-bold">
+                          {r.rigo === 'ISA-ESCL' ? 'Escluso' : formatEuro(r.importo)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {/* Avvisi di Verifica Fiscale */}
+              {datiRiclassifica.riclassifica.avvisiFiscali?.length > 0 && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-1">
+                  <div className="font-bold text-amber-900 flex items-center gap-1.5">
+                    <AlertCircle className="h-4 w-4 text-amber-600" /> Punti di Verifica per il Commercialista
+                  </div>
+                  <ul className="list-disc pl-5 text-amber-950 space-y-1">
+                    {datiRiclassifica.riclassifica.avvisiFiscali.map((av: string, idx: number) => (
+                      <li key={idx}>{av}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Estratti dal Notebook IA dello Studio (Istruzioni AdE caricate) */}
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                <div className="font-bold text-slate-900 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Bot className="h-4 w-4 text-indigo-600" /> Riferimenti dal Notebook IA dello Studio
+                  </span>
+                  <span className="text-[10px] font-normal text-slate-500">
+                    {datiRiclassifica.totaleDocumentiNotebook || 0} documenti indicizzati in locale
+                  </span>
+                </div>
+                {datiRiclassifica.riferimentiNotebook?.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {datiRiclassifica.riferimentiNotebook.map((ref: any, idx: number) => (
+                      <div key={idx} className="p-2 bg-white rounded border text-[11px]">
+                        <span className="font-semibold text-indigo-900">{ref.titolo}</span>{' '}
+                        <span className="text-gray-400">({ref.fonte})</span>:
+                        <p className="text-gray-700 mt-0.5 italic">«...{ref.estratto}...»</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-slate-600 text-[11px]">
+                    Carica i PDF ufficiali delle <strong>Istruzioni Modello Redditi PF / ISA</strong> nella sezione <strong>Agenti IA → Documentazione Studio</strong>: il Notebook IA li incrocerà automaticamente qui per ogni riclassificazione.
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter className="flex flex-wrap gap-2 justify-between items-center pt-2">
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={stampaProspettoRiclassifica}
+                disabled={!datiRiclassifica?.riclassifica}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs"
+              >
+                <Printer className="h-3.5 w-3.5 mr-1.5" /> Stampa Prospetto A4 (Quadro + ISA)
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={esportaJsonRiclassifica}
+                disabled={!datiRiclassifica?.riclassifica}
+                className="text-xs"
+              >
+                <FileText className="h-3.5 w-3.5 mr-1.5" /> Esporta JSON Dichiarativo
+              </Button>
+            </div>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => setOpenModalRiclassifica(false)}
+              className="bg-gray-900 text-white text-xs px-4"
             >
               Chiudi
             </Button>
