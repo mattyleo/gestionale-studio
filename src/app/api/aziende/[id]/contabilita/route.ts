@@ -10,6 +10,7 @@ import { assureDbSchemaAligned } from '@/lib/db-align'
 import { analizzaFiscaleCliente } from '@/lib/fiscal-intelligence'
 import { REGISTRI_IVA_STANDARD, TIPI_SCRITTURE_NO_IVA, trovaRegistroIva, predisponiRegistriIvaAzienda } from '@/lib/registri-iva'
 import { CAUSALI_CONTABILI, trovaCausaleContabile } from '@/lib/causali-contabili'
+import pianiDeiContiStudio from '@/data/piani-dei-conti.json'
 import { Decimal } from 'decimal.js'
 
 interface DiagnosticaProtocolli {
@@ -896,123 +897,92 @@ export async function DELETE(
   }
 }
 
-function getPianoContiPerRegime(regime: string) {
-  if (regime === 'FORFETTARIO') {
-    return {
-      tipo: 'FORFETTARIO',
-      nome: 'Piano dei Conti Forfettari (L. 190/2014)',
-      sezioni: [
-        {
-          codice: '01',
-          nome: 'Cassa e Banche',
-          conti: [
-            { codice: '01.01.01', nome: 'Cassa contanti' },
-            { codice: '01.02.01', nome: 'Banca c/c ordinario' },
-            { codice: '01.03.01', nome: 'Carte di credito / POS' },
-          ],
-        },
-        {
-          codice: '05',
-          nome: 'Ricavi e Compensi Professionali (Quadro LM)',
-          conti: [
-            { codice: '05.01.01', nome: 'Compensi professionali forfettari' },
-            { codice: '05.01.02', nome: 'Rimborsi spese forfettarie e marche bollo' },
-          ],
-        },
-        {
-          codice: '08',
-          nome: 'Costi Operativi e Contributi Previdenziali (Quadro LM)',
-          conti: [
-            { codice: '08.01.01', nome: 'Contributi previdenziali INPS / Casse' },
-            { codice: '08.02.01', nome: 'Spese gestione studio / Utenze' },
-          ],
-        },
-      ],
+function buildPianoDaCatalogoStudio(chiave: 'ORDINARIO' | 'SEMPLIFICATO' | 'SRLS_MICRO' | 'FORFETTARIO') {
+  const catalog = (pianiDeiContiStudio as Record<string, any>)[chiave]
+  if (!catalog || !Array.isArray(catalog.conti)) return null
+
+  const sezioniMap = new Map<string, { codice: string; nome: string; conti: any[] }>()
+  for (const row of catalog.conti) {
+    const key = `${row.mastroCodice}::${row.mastroNome}`
+    if (!sezioniMap.has(key)) {
+      sezioniMap.set(key, {
+        codice: row.mastroCodice,
+        nome: row.mastroNome,
+        conti: [],
+      })
     }
+    sezioniMap.get(key)!.conti.push({
+      codice: row.codice,
+      nome: row.nome,
+      contoCodice: row.contoCodice,
+      contoNome: row.contoNome,
+      natura: row.natura,
+      sezione: row.sezione,
+      riferimentoFiscale: row.riferimentoFiscale,
+      note: row.note,
+    })
   }
 
-  if (regime === 'PROFESSIONISTI') {
+  return {
+    tipo: chiave,
+    nome: catalog.nome,
+    totaleConti: catalog.conti.length,
+    sezioni: Array.from(sezioniMap.values()),
+  }
+}
+
+function getPianoContiPerRegime(regime: string) {
+  const regNorm = (regime || 'SEMPLIFICATO').toUpperCase()
+  if (regNorm === 'FORFETTARIO') {
+    return buildPianoDaCatalogoStudio('FORFETTARIO')
+  }
+  if (regNorm === 'SRLS_MICRO') {
+    return buildPianoDaCatalogoStudio('SRLS_MICRO')
+  }
+  if (regNorm === 'ORDINARIO') {
+    return buildPianoDaCatalogoStudio('ORDINARIO')
+  }
+  if (regNorm === 'SEMPLIFICATO') {
+    return buildPianoDaCatalogoStudio('SEMPLIFICATO')
+  }
+
+  if (regNorm === 'PROFESSIONISTI') {
     return {
       tipo: 'PROFESSIONISTI',
-      nome: 'Piano dei Conti Professionisti (Principio di Cassa - Quadro RE)',
+      nome: 'Piano dei Conti Professionisti (Principio di Cassa — Quadro RE)',
+      totaleConti: 10,
       sezioni: [
         {
           codice: '10',
           nome: 'Attività Finanziarie e Disponibilità',
           conti: [
-            { codice: '10.01.01', nome: 'Cassa contanti' },
-            { codice: '10.02.01', nome: 'Banca c/c professionale' },
-            { codice: '10.03.01', nome: 'Crediti v/clienti' },
+            { codice: '10.01.001', nome: 'Cassa contanti', natura: 'Patrimoniale', sezione: 'Dare', riferimentoFiscale: 'Cassa' },
+            { codice: '10.02.001', nome: 'Banca c/c professionale', natura: 'Patrimoniale', sezione: 'Dare', riferimentoFiscale: 'Banca' },
+            { codice: '10.03.001', nome: 'Crediti verso clienti', natura: 'Patrimoniale', sezione: 'Dare', riferimentoFiscale: 'Partite' },
           ],
         },
         {
           codice: '40',
           nome: 'Compensi Professionali (Quadro RE)',
           conti: [
-            { codice: '40.01.01', nome: 'Compensi da clienti ordinari' },
-            { codice: '40.01.02', nome: 'Compensi con Ritenuta d\'Acconto (20%)' },
-            { codice: '40.01.03', nome: 'Rivalsa Cassa Previdenziale (4%)' },
+            { codice: '40.01.001', nome: 'Compensi da clienti ordinari', natura: 'Economico', sezione: 'Avere', riferimentoFiscale: 'RE2' },
+            { codice: '40.01.002', nome: 'Compensi con Ritenuta d\'Acconto (20%)', natura: 'Economico', sezione: 'Avere', riferimentoFiscale: 'RE2' },
+            { codice: '40.01.003', nome: 'Rivalsa Cassa Previdenziale (4%)', natura: 'Economico', sezione: 'Avere', riferimentoFiscale: 'RE2' },
           ],
         },
         {
           codice: '50',
           nome: 'Spese di Lavoro Autonomo Deducibili (Quadro RE)',
           conti: [
-            { codice: '50.01.01', nome: 'Canoni di locazione studio' },
-            { codice: '50.02.01', nome: 'Spese di telefonia ed energia' },
-            { codice: '50.03.01', nome: 'Cancelleria e software professionale' },
-            { codice: '50.04.01', nome: 'Spese di rappresentanza e convegni' },
+            { codice: '50.01.001', nome: 'Canoni di locazione studio', natura: 'Economico', sezione: 'Dare', riferimentoFiscale: 'RE10' },
+            { codice: '50.02.001', nome: 'Spese di telefonia ed energia', natura: 'Economico', sezione: 'Dare', riferimentoFiscale: 'RE15' },
+            { codice: '50.03.001', nome: 'Cancelleria e software professionale', natura: 'Economico', sezione: 'Dare', riferimentoFiscale: 'RE19' },
+            { codice: '50.04.001', nome: 'Spese di rappresentanza e convegni', natura: 'Economico', sezione: 'Dare', riferimentoFiscale: 'RE16/RE17' },
           ],
         },
       ],
     }
   }
 
-  // Imprese Semplificato o Ordinario
-  return {
-    tipo: 'IMPRESE',
-    nome: 'Piano dei Conti Imprese (Merci, Acquisti, Vendite e Servizi)',
-    sezioni: [
-      {
-        codice: '10',
-        nome: 'Attivo Circolante e Disponibilità',
-        conti: [
-          { codice: '10.01.01', nome: 'Cassa contanti' },
-          { codice: '10.02.01', nome: 'Banca c/c aziendale' },
-          { codice: '10.03.01', nome: 'Crediti v/clienti' },
-          { codice: '10.04.01', nome: 'Erario c/IVA a credito' },
-        ],
-      },
-      {
-        codice: '20',
-        nome: 'Debiti di Funzionamento e Finanziari',
-        conti: [
-          { codice: '20.01.01', nome: 'Debiti v/fornitori merci e servizi' },
-          { codice: '20.02.01', nome: 'Erario c/IVA a debito' },
-          { codice: '20.03.01', nome: 'Debiti v/Istituti previdenziali (INPS/INAIL)' },
-          { codice: '20.04.01', nome: 'Debiti v/personale per retribuzioni' },
-        ],
-      },
-      {
-        codice: '30',
-        nome: 'Costi per Acquisti Merci e Servizi',
-        conti: [
-          { codice: '30.01.01', nome: 'Acquisti merci e materie prime' },
-          { codice: '30.01.02', nome: 'Acquisti con Reverse Charge (Edilizia/Telefonia)' },
-          { codice: '30.02.01', nome: 'Spese per utenze, locazioni e carburanti' },
-          { codice: '30.03.01', nome: 'Salari e stipendi dipendenti (Causale 899 NO IVA)' },
-          { codice: '30.03.02', nome: 'Oneri sociali e contributi INPS/INAIL' },
-        ],
-      },
-      {
-        codice: '40',
-        nome: 'Ricavi delle Vendite e Prestazioni',
-        conti: [
-          { codice: '40.01.01', nome: 'Merci c/vendite' },
-          { codice: '40.01.02', nome: 'Prestazioni di servizi' },
-          { codice: '40.02.01', nome: 'Corrispettivi da cassa/RT' },
-        ],
-      },
-    ],
-  }
+  return buildPianoDaCatalogoStudio('SEMPLIFICATO')
 }

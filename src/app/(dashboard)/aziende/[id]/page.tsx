@@ -67,6 +67,20 @@ export default function AziendaDettaglioPage() {
   const [caricandoPdfAteco, setCaricandoPdfAteco] = React.useState(false)
   const atecoFileInputRef = React.useRef<HTMLInputElement | null>(null)
 
+  // Autocomplete Comuni Italiani ANPR (auto-compila Provincia)
+  const [comuniRisultati, setComuniRisultati] = React.useState<any[]>([])
+  const [comuniDropdownOpen, setComuniDropdownOpen] = React.useState(false)
+
+  const cercaComuniAnpr = React.useCallback(async (query: string) => {
+    try {
+      const res = await fetch(`/api/comuni?cerca=${encodeURIComponent(query)}`)
+      const json = await res.json()
+      if (res.ok) setComuniRisultati(json.comuni || [])
+    } catch {
+      // ignore
+    }
+  }, [])
+
   const cercaCodiciAteco = React.useCallback(async (query: string) => {
     try {
       const res = await fetch(`/api/ateco?cerca=${encodeURIComponent(query)}`)
@@ -648,13 +662,50 @@ export default function AziendaDettaglioPage() {
                     maxLength={2}
                   />
                 </div>
-                <div className="sm:col-span-2 space-y-1.5">
-                  <Label htmlFor="comune">Comune</Label>
+                <div className="sm:col-span-2 space-y-1.5 relative">
+                  <Label htmlFor="comune">Comune <span className="text-[10px] text-blue-600 font-normal">(ANPR)</span></Label>
                   <Input
                     id="comune"
                     value={form.comune}
-                    onChange={(e) => setForm({ ...form, comune: e.target.value })}
+                    autoComplete="off"
+                    placeholder="Digita comune (es. Reggio Emilia)..."
+                    onFocus={() => {
+                      cercaComuniAnpr(form.comune || '')
+                      setComuniDropdownOpen(true)
+                    }}
+                    onBlur={() => setTimeout(() => setComuniDropdownOpen(false), 180)}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setForm({ ...form, comune: val })
+                      cercaComuniAnpr(val)
+                      setComuniDropdownOpen(true)
+                    }}
                   />
+                  {comuniDropdownOpen && comuniRisultati.length > 0 && (
+                    <div className="absolute z-50 left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-blue-200 rounded-lg shadow-lg divide-y divide-gray-100">
+                      {comuniRisultati.map((c: any) => (
+                        <button
+                          key={`${c.codiceCatastale}-${c.nome}`}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault()
+                            setForm((prev) => ({
+                              ...prev,
+                              comune: c.nome,
+                              provincia: c.provincia || prev.provincia,
+                            }))
+                            setComuniDropdownOpen(false)
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 hover:bg-blue-50 text-xs flex items-center justify-between"
+                        >
+                          <span className="font-medium text-gray-800">{c.nome}</span>
+                          <span className="font-mono text-[10px] text-blue-700">
+                            {c.provincia} • {c.codiceCatastale}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className="sm:col-span-2 space-y-1.5">
                   <Label htmlFor="paese">Nazione</Label>
@@ -868,7 +919,8 @@ export default function AziendaDettaglioPage() {
                           <SelectItem value="PROFESSIONISTI">Professionisti (Principio di Cassa)</SelectItem>
                           <SelectItem value="FORFETTARIO">Forfettario (L. 190/2014 — Principio di Cassa, Escluso IVA)</SelectItem>
                           <SelectItem value="SEMPLIFICATO">Imprese Semplificato (Registri IVA Cassa)</SelectItem>
-                          <SelectItem value="ORDINARIO">Imprese Ordinario (Competenza Economica)</SelectItem>
+                          <SelectItem value="SRLS_MICRO">SRLS / Microimprese (Bilancio Super-Semplificato Art. 2435-ter)</SelectItem>
+                          <SelectItem value="ORDINARIO">Imprese Ordinario PMI (CEE — Competenza Economica)</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
