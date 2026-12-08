@@ -364,13 +364,55 @@ export default function FatturaDettaglioPage() {
   const handleAnnulla = async () => {
     setSalvataggio(true)
     try {
-      const res = await fetch(`/api/fatture/${fatturaId}`, { method: 'DELETE' })
+      const url = isEmessa ? `/api/fatture/${fatturaId}?forza=true` : `/api/fatture/${fatturaId}`
+      const res = await fetch(url, { method: 'DELETE' })
       const dati = await res.json()
       if (!res.ok) throw new Error(dati.error)
-      toast({ title: 'Bozza annullata', description: dati.messaggio })
+      toast({ title: isEmessa ? 'Fattura annullata' : 'Bozza annullata', description: dati.messaggio })
+      setAnnullaDialog(false)
       router.push('/fatture/bozze')
     } catch (e: any) {
       toast({ title: 'Errore', description: e.message, variant: 'destructive' })
+    } finally {
+      setSalvataggio(false)
+    }
+  }
+
+  const handleRiportaInBozza = async () => {
+    if (!confirm('Vuoi riportare questa fattura in Bozza per correggere righe, bollo o importi? Potrai poi riemetterla con lo stesso numero.')) return
+    setSalvataggio(true)
+    try {
+      const res = await fetch(`/api/fatture/${fatturaId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'riporta-in-bozza' }),
+      })
+      const dati = await res.json()
+      if (!res.ok) throw new Error(dati.error)
+      toast({ title: '✅ Fattura riportata in Bozza', description: dati.messaggio })
+      caricaFattura()
+    } catch (e: any) {
+      toast({ title: 'Errore', description: e.message, variant: 'destructive' })
+    } finally {
+      setSalvataggio(false)
+    }
+  }
+
+  const handleToggleBollo = async () => {
+    const attuale = Number(fattura?.bollo || 0) > 0
+    setSalvataggio(true)
+    try {
+      const res = await fetch(`/api/fatture/${fatturaId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggle-bollo', applicaBollo: !attuale }),
+      })
+      const dati = await res.json()
+      if (!res.ok) throw new Error(dati.error)
+      toast({ title: !attuale ? '✅ Bollo € 2,00 applicato' : '✅ Bollo € 2,00 rimosso', description: dati.messaggio })
+      caricaFattura()
+    } catch (e: any) {
+      toast({ title: 'Errore aggiornamento bollo', description: e.message, variant: 'destructive' })
     } finally {
       setSalvataggio(false)
     }
@@ -480,6 +522,15 @@ export default function FatturaDettaglioPage() {
           {isBozza && (
             <>
               <InviaEmailModal fatturaId={fatturaId} />
+              <Button
+                variant="outline"
+                onClick={handleToggleBollo}
+                disabled={salvataggio}
+                className={Number(fattura?.bollo || 0) > 0 ? 'border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100' : 'border-gray-300 text-gray-700'}
+                title="Limite legale bollo € 2,00: dovuto solo su importi senza IVA superiori a € 77,47"
+              >
+                {Number(fattura?.bollo || 0) > 0 ? 'Rimuovi Bollo € 2,00' : '+ Applica Bollo € 2,00'}
+              </Button>
               <Button variant="outline" onClick={scaricaPDF} title="Scarica o stampa l'avviso di parcella da inviare al cliente per il pagamento">
                 <Printer className="h-4 w-4 mr-2 text-blue-600" /> Stampa Avviso di Parcella
               </Button>
@@ -500,6 +551,36 @@ export default function FatturaDettaglioPage() {
               <Button variant="outline" onClick={scaricaXML} title="Scarica il file XML ufficiale da inviare allo SdI tramite Aruba o Agenzia delle Entrate">
                 <FileText className="h-4 w-4 mr-2" /> XML Fattura Elettronica
               </Button>
+              {Number(fattura.incassato || 0) === 0 && (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={handleToggleBollo}
+                    disabled={salvataggio}
+                    className="border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100"
+                    title="Aggiungi o rimuovi rapidamente il bollo da € 2,00"
+                  >
+                    {Number(fattura?.bollo || 0) > 0 ? 'Togli Bollo € 2' : '+ Bollo € 2'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={handleRiportaInBozza}
+                    disabled={salvataggio}
+                    className="border-indigo-300 text-indigo-700 hover:bg-indigo-50"
+                    title="Riporta in Bozza per modificare righe, importi o bollo e riemettere"
+                  >
+                    <Pencil className="h-4 w-4 mr-1.5" /> Riporta in Bozza
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setAnnullaDialog(true)}
+                    className="text-red-600 border-red-200 hover:bg-red-50"
+                    title="Annulla questa fattura e libera le attività per rifarla"
+                  >
+                    <Ban className="h-4 w-4 mr-1.5" /> Annulla Fattura
+                  </Button>
+                </>
+              )}
               {residuo > 0 && (
                 <Button onClick={() => setPagamentoDialog(true)} className="bg-blue-600 hover:bg-blue-700">
                   <CreditCard className="h-4 w-4 mr-2" /> Registra pagamento

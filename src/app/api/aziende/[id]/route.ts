@@ -130,26 +130,35 @@ export async function PUT(request: Request, { params: _params }: { params: Promi
       return NextResponse.json({ error: 'Azienda non trovata' }, { status: 404 })
     }
 
-    // Validazione fiscale precisa: Privato vs Partita IVA
-    const tipo = dati.tipoSoggetto ?? aziendaCorrente.tipoSoggetto
-    const cf = dati.codiceFiscale !== undefined ? dati.codiceFiscale : aziendaCorrente.codiceFiscale
-    const piva = dati.partitaIva !== undefined ? dati.partitaIva : aziendaCorrente.partitaIva
-    const sdi = dati.codiceDestinatarioSdi !== undefined ? dati.codiceDestinatarioSdi : aziendaCorrente.codiceDestinatarioSdi
+    // Validazione fiscale non bloccante per contatti: verifica il formato solo se P.IVA/CF sono effettivamente compilati
     const paese = dati.paese ?? aziendaCorrente.paese ?? 'IT'
-
     if (paese === 'IT') {
-      const verifica = validaDatiFiscaliCliente({
-        tipoSoggetto: tipo,
-        codiceFiscale: cf,
-        partitaIva: piva,
-        codiceDestinatarioSdi: sdi,
-        pec: dati.pec !== undefined ? dati.pec : aziendaCorrente.pec,
-      })
-
-      if (!verifica.valida) {
-        return NextResponse.json({ error: verifica.errori.join('. ') }, { status: 400 })
+      const cfPulito = dati.codiceFiscale !== undefined ? dati.codiceFiscale?.trim() : null
+      const pivaPulita = dati.partitaIva !== undefined ? dati.partitaIva?.trim() : null
+      if (cfPulito || pivaPulita) {
+        const verifica = validaDatiFiscaliCliente({
+          tipoSoggetto: dati.tipoSoggetto ?? aziendaCorrente.tipoSoggetto,
+          codiceFiscale: cfPulito || aziendaCorrente.codiceFiscale,
+          partitaIva: pivaPulita || aziendaCorrente.partitaIva,
+          codiceDestinatarioSdi: dati.codiceDestinatarioSdi !== undefined ? dati.codiceDestinatarioSdi?.trim() : aziendaCorrente.codiceDestinatarioSdi,
+          pec: dati.pec !== undefined ? dati.pec?.trim() : aziendaCorrente.pec,
+        })
+        // Blocca solo se l'utente ha effettivamente modificato CF/P.IVA inserendo un valore malformato
+        const haModificatoCfOPiva =
+          (dati.codiceFiscale !== undefined && dati.codiceFiscale !== aziendaCorrente.codiceFiscale) ||
+          (dati.partitaIva !== undefined && dati.partitaIva !== aziendaCorrente.partitaIva)
+        if (!verifica.valida && haModificatoCfOPiva) {
+          return NextResponse.json({ error: verifica.errori.join('. ') }, { status: 400 })
+        }
       }
     }
+
+    // Pulizia stringhe contatti prima del salvataggio
+    if (dati.emailAmministrativa !== undefined) dati.emailAmministrativa = dati.emailAmministrativa?.trim() || null
+    if (dati.pec !== undefined) dati.pec = dati.pec?.trim() || null
+    if (dati.telefono !== undefined) dati.telefono = dati.telefono?.trim() || null
+    if (dati.referente !== undefined) dati.referente = dati.referente?.trim() || null
+    if (dati.codiceDestinatarioSdi !== undefined) dati.codiceDestinatarioSdi = dati.codiceDestinatarioSdi?.trim().toUpperCase() || null
 
     // Verifica se i dati anagrafici principali sono cambiati (richiede snapshot)
     const campiAnagrafici = ['ragioneSociale', 'codiceFiscale', 'partitaIva', 'indirizzo', 'cap', 'comune']

@@ -74,15 +74,19 @@ export async function GET(request: Request, { params: _params }: { params: Promi
       pec: snapCli?.pec ?? fattura.company.pec,
     }
 
-    const righe: RigaFattura[] = fattura.lines.map((l, i) => ({
-      numero: i + 1,
-      descrizione: l.descrizione,
-      quantita: Number(l.quantita),
-      prezzoUnitario: Number(l.prezzoUnitario),
-      importo: Number(l.importo),
-      aliquotaIva: l.aliquotaIva || '0',
-      naturaIva: l.naturaIva || 'N2.2',
-    }))
+    const righe: RigaFattura[] = fattura.lines.map((l, i) => {
+      const aliqNum = parseFloat(l.aliquotaIva || '0')
+      const hasIva = !isNaN(aliqNum) && aliqNum > 0
+      return {
+        numero: i + 1,
+        descrizione: l.descrizione,
+        quantita: Number(l.quantita),
+        prezzoUnitario: Number(l.prezzoUnitario),
+        importo: Number(l.importo),
+        aliquotaIva: hasIva ? aliqNum.toFixed(2) : '0.00',
+        naturaIva: hasIva ? undefined : (l.naturaIva || 'N2.2'),
+      }
+    })
 
     const datiFattura: DatiFattura = {
       numeroCompleto: fattura.numeroCompleto!,

@@ -243,10 +243,9 @@ export function generaFatturaXML(dati: DatiFattura): string {
       r.descrizione.toLowerCase().includes('sanzione')
   )
 
-  // Bollo virtuale: nelle fatture ART 15 il bollo non si applica mai
-  const bolloVal = (!isSoloArt15 && dati.imponibile > 0)
-    ? (dati.bollo > 0 ? dati.bollo : (dati.imponibile + dati.totaleCassa > 77.47 ? 2.0 : 0))
-    : 0
+  // Bollo virtuale: rispetta ESATTAMENTE il bollo calcolato/confermato sulla fattura
+  // (non aggiunge mai 2€ se la fattura è stata impostata senza bollo, sotto soglia 77,47€, o sole spese Art. 15)
+  const bolloVal = !isSoloArt15 && dati.bollo > 0 ? dati.bollo : 0
 
   // 1. DatiBollo (DEVE precedere DatiCassaPrevidenziale, ImportoTotaleDocumento e Causale da schema XSD AdE)
   if (bolloVal > 0) {
@@ -300,6 +299,8 @@ export function generaFatturaXML(dati: DatiFattura): string {
 
   for (let i = 0; i < righeFinali.length; i++) {
     const riga = righeFinali[i]
+    const aliqNum = parseFloat(riga.aliquotaIva || '0')
+    const hasIva = !isNaN(aliqNum) && aliqNum > 0
     const dettaglio = datiBeni.ele('DettaglioLinee')
     dettaglio.ele('NumeroLinea').txt(String(i + 1))
     dettaglio.ele('Descrizione').txt(cleanLatinString(riga.descrizione, 1000))
@@ -307,51 +308,70 @@ export function generaFatturaXML(dati: DatiFattura): string {
     if (riga.unitaMisura) dettaglio.ele('UnitaMisura').txt(cleanLatinString(riga.unitaMisura, 10))
     dettaglio.ele('PrezzoUnitario').txt(formatImporto(riga.prezzoUnitario))
     dettaglio.ele('PrezzoTotale').txt(formatImporto(riga.importo))
-    dettaglio.ele('AliquotaIVA').txt(formatImporto(parseFloat(riga.aliquotaIva || '0')))
-    if (riga.naturaIva) dettaglio.ele('Natura').txt(riga.naturaIva)
+    dettaglio.ele('AliquotaIVA').txt(formatImporto(hasIva ? aliqNum : 0))
+    // Schema FatturaPA + Aruba: <Natura> va emesso SOLO quando AliquotaIVA == 0.00
+    if (!hasIva) {
+      dettaglio.ele('Natura').txt(riga.naturaIva || 'N2.2')
+    }
   }
 
-  // DatiRiepilogo IVA (uno per ogni combinazione Aliquota/Natura presente)
-  // Per il regime forfettario:
-  // - Natura N2.2: Onorari prestazioni + Cassa Previdenziale CNPADC 4% (solo se presenti)
-  const righeN2_2 = righeFinali.filter(r => (r.naturaIva || 'N2.2') === 'N2.2')
-  const totN2_2 = righeN2_2.reduce((acc, r) => acc + Number(r.importo), 0)
-  const imponibileN2_2 = totN2_2 + (dati.totaleCassa || 0)
+  // DatiRiepilogo IVA — raggruppamento conforme a FatturaPA v1.2 e importazione Aruba
+  // 1. Righe imponibili (AliquotaIVA > 0): con Imposta calcolata ed EsigibilitaIVA = 'I' (senza Natura)
+  const gruppiConIva = new Map<string, number>()
+  const gruppiSenzaIva = new Map<string, number>()
 
-  if (imponibileN2_2 > 0) {
-    const riepilogoN2 = datiBeni.ele('DatiRiepilogo')
-    riepilogoN2.ele('AliquotaIVA').txt('0.00')
-    riepilogoN2.ele('Natura').txt('N2.2')
-    riepilogoN2.ele('ImponibileImporto').txt(formatImporto(imponibileN2_2))
-    riepilogoN2.ele('Imposta').txt('0.00')
-    riepilogoN2.ele('RiferimentoNormativo').txt(cleanLatinString('Art. 1 c. 58 L. 190/2014 - Regime forfetario', 100))
+  for (const r of righeFinali) {
+    const aliqNum = parseFloat(r.aliquotaIva || '0')
+    if (!isNaN(aliqNum) && aliqNum > 0) {
+      const key = aliqNum.toFixed(2)
+      gruppiConIva.set(key, (gruppiConIva.get(key) || 0) + Number(r.importo))
+    } else {
+      const nat = (r.naturaIva || 'N2.2').trim()
+      gruppiSenzaIva.set(nat, (gruppiSenzaIva.get(nat) || 0) + Number(r.importo))
+    }
   }
 
-  // - Natura N1: Marca da bollo / spese anticipate escluse art. 15 DPR 633/72
-  const righeN1 = righeFinali.filter(r => r.naturaIva === 'N1')
-  const totN1 = righeN1.reduce((acc, r) => acc + Number(r.importo), 0)
-  if (totN1 > 0) {
-    const riepilogoN1 = datiBeni.ele('DatiRiepilogo')
-    riepilogoN1.ele('AliquotaIVA').txt('0.00')
-    riepilogoN1.ele('Natura').txt('N1')
-    riepilogoN1.ele('ImponibileImporto').txt(formatImporto(totN1))
-    riepilogoN1.ele('Imposta').txt('0.00')
-    riepilogoN1.ele('RiferimentoNormativo').txt(cleanLatinString('Escluso art. 15 DPR 633/72', 100))
+  // Aggiunge la Cassa Previdenziale al riepilogo N2.2 (per regime forfettario RF19)
+  if (!isSoloArt15 && (dati.totaleCassa || 0) > 0) {
+    gruppiSenzaIva.set('N2.2', (gruppiSenzaIva.get('N2.2') || 0) + Number(dati.totaleCassa))
   }
 
-  // Altre eventuali nature presenti
-  const altreNature = Array.from(
-    new Set(righeFinali.map(r => r.naturaIva || 'N2.2').filter(n => n !== 'N2.2' && n !== 'N1'))
-  )
-  for (const nat of altreNature) {
-    const righeNat = righeFinali.filter(r => (r.naturaIva || 'N2.2') === nat)
-    const totNat = righeNat.reduce((acc, r) => acc + Number(r.importo), 0)
-    const aliq = righeNat[0]?.aliquotaIva || '0'
+  const riferimentiNormativi: Record<string, string> = {
+    'N1': 'Escluso ex art. 15 DPR 633/72',
+    'N2.1': 'Non soggetto ex artt. 7-7septies DPR 633/72',
+    'N2.2': 'Art. 1 c. 58 L. 190/2014 - Regime forfetario',
+    'N3.1': 'Non imponibile esportazione art. 8 DPR 633/72',
+    'N3.2': 'Non imponibile cessione intra art. 41 DL 331/93',
+    'N3.5': 'Non imponibile con dichiarazione intento art. 8 c. 1 lett. c',
+    'N4': 'Esente ex art. 10 DPR 633/72',
+    'N5': 'Regime del margine DL 41/1995',
+    'N6.3': 'Inversione contabile subappalto edile art. 17 c. 6 lett. a',
+    'N6.7': 'Inversione contabile pulizie/impianti art. 17 c. 6 lett. a-ter',
+  }
+
+  // Emette DatiRiepilogo per aliquote imponibili (> 0%)
+  for (const [aliqStr, impTot] of gruppiConIva.entries()) {
+    if (impTot <= 0) continue
+    const aliqNum = parseFloat(aliqStr)
+    const imposta = Math.round(impTot * aliqNum) / 100
     const riep = datiBeni.ele('DatiRiepilogo')
-    riep.ele('AliquotaIVA').txt(formatImporto(parseFloat(aliq)))
+    riep.ele('AliquotaIVA').txt(aliqStr)
+    riep.ele('ImponibileImporto').txt(formatImporto(impTot))
+    riep.ele('Imposta').txt(formatImporto(imposta))
+    riep.ele('EsigibilitaIVA').txt('I')
+  }
+
+  // Emette DatiRiepilogo per operazioni senza IVA (0.00% + Natura + RiferimentoNormativo obbligatorio per Aruba)
+  for (const [nat, impTot] of gruppiSenzaIva.entries()) {
+    if (impTot <= 0) continue
+    const riep = datiBeni.ele('DatiRiepilogo')
+    riep.ele('AliquotaIVA').txt('0.00')
     riep.ele('Natura').txt(nat)
-    riep.ele('ImponibileImporto').txt(formatImporto(totNat))
+    riep.ele('ImponibileImporto').txt(formatImporto(impTot))
     riep.ele('Imposta').txt('0.00')
+    riep.ele('RiferimentoNormativo').txt(
+      cleanLatinString(riferimentiNormativi[nat] || `Operazione senza IVA - Natura ${nat}`, 100)
+    )
   }
 
   // DatiPagamento

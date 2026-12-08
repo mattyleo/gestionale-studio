@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { Decimal } from 'decimal.js'
 import { z } from 'zod'
 
 export async function GET(request: Request, { params: _params }: { params: Promise<{ id: string }> }) {
@@ -70,6 +71,110 @@ export async function PUT(request: Request, { params: _params }: { params: Promi
     const isBozza = ['BOZZA', 'DA_APPROVARE', 'PRONTA_EMISSIONE'].includes(fattura.stato)
 
     const body = await request.json()
+
+    // ── AZIONE 1: Riporta una fattura EMESSA in BOZZA per poterla correggere ──
+    if (body?.action === 'riporta-in-bozza') {
+      const pagamentiCount = await prisma.payment.count({ where: { invoiceId: params.id } })
+      if (pagamentiCount > 0) {
+        return NextResponse.json(
+          { error: 'Questa fattura ha già pagamenti registrati. Elimina prima i pagamenti per riportarla in bozza.' },
+          { status: 400 }
+        )
+      }
+
+      const aggiornata = await prisma.$transaction(async (tx) => {
+        // Riporta le attività collegate in stato IN_BOZZA
+        const righe = await tx.invoiceLine.findMany({ where: { invoiceId: params.id }, select: { id: true } })
+        if (righe.length > 0) {
+          await tx.workEntry.updateMany({
+            where: { invoiceLineId: { in: righe.map((r) => r.id) } },
+            data: { stato: 'IN_BOZZA' },
+          })
+        }
+
+        return await tx.invoice.update({
+          where: { id: params.id },
+          data: {
+            stato: 'BOZZA',
+            numero: null,
+            numeroCompleto: null,
+            dataEmissione: null,
+          },
+        })
+      })
+
+      await prisma.auditEvent.create({
+        data: {
+          userId: (session.user as any).id,
+          entityType: 'Invoice',
+          entityId: params.id,
+          azione: 'RIPORTATA_IN_BOZZA',
+          dettagli: { numeroPrecedente: fattura.numeroCompleto },
+        },
+      })
+
+      return NextResponse.json({
+        ...aggiornata,
+        messaggio: 'Fattura riportata in Bozza. Ora puoi modificare righe, bollo e importi e poi riemetterla.',
+      })
+    }
+
+    // ── AZIONE 2: Aggiungi o rimuovi manualmente il Bollo € 2,00 (limite legale > 77,47€) ──
+    if (body?.action === 'toggle-bollo') {
+      const applicaBollo = Boolean(body.applicaBollo)
+      const importoBollo = applicaBollo ? new Decimal(2) : new Decimal(0)
+
+      const aggiornata = await prisma.$transaction(async (tx) => {
+        const inv = await tx.invoice.findUnique({
+          where: { id: params.id },
+          include: { lines: { orderBy: { ordinamento: 'asc' } } },
+        })
+        if (!inv) throw new Error('Fattura non trovata')
+
+        const rigaBolli = inv.lines.find(
+          (l) => l.descrizione.toLowerCase().includes('bolli') || l.descrizione.toLowerCase().includes('bollo')
+        )
+
+        if (applicaBollo) {
+          if (!rigaBolli) {
+            const maxOrd = inv.lines.reduce((m, l) => Math.max(m, l.ordinamento || 0), 0)
+            await tx.invoiceLine.create({
+              data: {
+                invoiceId: params.id,
+                ordinamento: maxOrd + 1,
+                descrizione: 'addebito bolli',
+                quantita: new Decimal(1),
+                prezzoUnitario: importoBollo,
+                importo: importoBollo,
+                aliquotaIva: '0',
+                naturaIva: 'N2.2',
+              },
+            })
+          }
+        } else if (rigaBolli) {
+          await tx.invoiceLine.delete({ where: { id: rigaBolli.id } })
+        }
+
+        // Ricalcola totale documento coerente con il nuovo stato del bollo
+        const righeRimaste = await tx.invoiceLine.findMany({ where: { invoiceId: params.id } })
+        const sommaRighe = righeRimaste.reduce((acc, r) => acc.add(new Decimal(r.importo.toString())), new Decimal(0))
+        const totaleDocumento = sommaRighe.add(new Decimal(inv.totaleCassa.toString())).add(new Decimal(inv.totaleIva.toString()))
+
+        return await tx.invoice.update({
+          where: { id: params.id },
+          data: {
+            bollo: importoBollo,
+            totaleDocumento,
+          },
+        })
+      })
+
+      return NextResponse.json({
+        ...aggiornata,
+        messaggio: applicaBollo ? 'Bollo da € 2,00 applicato alla fattura.' : 'Bollo da € 2,00 rimosso dalla fattura.',
+      })
+    }
+
     const dati = aggiornaFatturaSchema.parse(body)
 
     // Se la fattura è già emessa/saldata, impedisci di retrocederla a bozza
@@ -128,11 +233,23 @@ export async function DELETE(request: Request, { params: _params }: { params: Pr
 
     if (!fattura) return NextResponse.json({ error: 'Fattura non trovata' }, { status: 404 })
 
+    const { searchParams } = new URL(request.url)
+    const forza = searchParams.get('forza') === 'true'
+
     if (fattura.stato === 'EMESSA') {
-      return NextResponse.json(
-        { error: 'Le fatture emesse non possono essere annullate da qui. Contattare il supporto.' },
-        { status: 400 }
-      )
+      const pagamentiCount = await prisma.payment.count({ where: { invoiceId: params.id } })
+      if (pagamentiCount > 0) {
+        return NextResponse.json(
+          { error: 'Impossibile annullare una fattura che ha già pagamenti registrati. Elimina prima i pagamenti.' },
+          { status: 400 }
+        )
+      }
+      if (!forza) {
+        return NextResponse.json(
+          { error: 'Per annullare una fattura già emessa è richiesta conferma esplicita.' },
+          { status: 400 }
+        )
+      }
     }
 
     // Libera le attività collegate
@@ -147,10 +264,14 @@ export async function DELETE(request: Request, { params: _params }: { params: Pr
         }
       }
 
-      // Annulla la fattura (soft delete)
+      // Annulla la fattura (soft delete) e libera il numero definitivo
       await tx.invoice.update({
         where: { id: params.id },
-        data: { stato: 'ANNULLATA' },
+        data: {
+          stato: 'ANNULLATA',
+          numero: null,
+          numeroCompleto: fattura.numeroCompleto ? `ANNULLATA (${fattura.numeroCompleto})` : null,
+        },
       })
     })
 

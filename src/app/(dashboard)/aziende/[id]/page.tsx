@@ -173,10 +173,10 @@ export default function AziendaDettaglioPage() {
     setLoading(true)
     try {
       const [resAz, resAtt, resFat, resServ] = await Promise.all([
-        fetch(`/api/aziende/${aziendaId}`),
-        fetch(`/api/attivita?companyId=${aziendaId}&perPagina=100`),
-        fetch(`/api/fatture?companyId=${aziendaId}&perPagina=100`),
-        fetch('/api/servizi?soloAttivi=true'),
+        fetch(`/api/aziende/${aziendaId}?t=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`/api/attivita?companyId=${aziendaId}&perPagina=100`, { cache: 'no-store' }),
+        fetch(`/api/fatture?companyId=${aziendaId}&perPagina=100`, { cache: 'no-store' }),
+        fetch('/api/servizi?soloAttivi=true', { cache: 'no-store' }),
       ])
 
       const datiAz = await resAz.json()
@@ -280,32 +280,43 @@ export default function AziendaDettaglioPage() {
   }, [caricaTutto])
 
   const handleSalva = async () => {
-    // Controllo Privato vs Partita IVA
-    if (form.tipoSoggetto === 'PERSONA_FISICA') {
+    // Valida CF / P.IVA SOLO se inseriti (non bloccare mai il salvataggio di email, PEC o telefono su clienti esistenti)
+    if (form.codiceFiscale?.trim()) {
       const v = validaCodiceFiscale(form.codiceFiscale)
       if (!v.valida) {
-        toast({ title: 'Codice Fiscale non valido', description: v.errore, variant: 'destructive' })
+        toast({ title: 'Attenzione Codice Fiscale', description: v.errore, variant: 'destructive' })
         return
       }
-    } else {
+    }
+    if (form.partitaIva?.trim()) {
       const v = validaPartitaIva(form.partitaIva)
       if (!v.valida) {
-        toast({ title: 'Partita IVA non valida', description: v.errore, variant: 'destructive' })
+        toast({ title: 'Attenzione Partita IVA', description: v.errore, variant: 'destructive' })
         return
       }
     }
 
     setSalvando(true)
     try {
+      const payload = {
+        ...form,
+        emailAmministrativa: form.emailAmministrativa?.trim() || null,
+        pec: form.pec?.trim() || null,
+        telefono: form.telefono?.trim() || null,
+        referente: form.referente?.trim() || null,
+        codiceDestinatarioSdi: form.codiceDestinatarioSdi?.trim().toUpperCase() || null,
+        terminiPagamento: Number.isFinite(Number(form.terminiPagamento)) ? Number(form.terminiPagamento) : 30,
+        antiriciclaggioPunteggio: Number.isFinite(Number(form.antiriciclaggioPunteggio)) ? Number(form.antiriciclaggioPunteggio) : 15,
+      }
       const res = await fetch(`/api/aziende/${aziendaId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       })
       const dati = await res.json()
-      if (!res.ok) throw new Error(dati.error)
-      toast({ title: '✅ Dati salvati con successo' })
-      caricaTutto()
+      if (!res.ok) throw new Error(dati.error || 'Impossibile salvare i dati anagrafici')
+      toast({ title: '✅ Dati salvati con successo (inclusi Email, PEC e Telefono)' })
+      await caricaTutto()
     } catch (e: any) {
       toast({ title: 'Errore salvataggio', description: e.message, variant: 'destructive' })
     } finally {
