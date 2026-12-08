@@ -249,6 +249,8 @@ model Company {
   documents        CompanyDocument[]
   accountingEntries CompanyAccountingEntry[]
   employees        CompanyEmployee[]
+  counterparties   CompanyCounterparty[]
+  importedXmlInvoices CompanyImportedXmlInvoice[]
 
   @@index([ragioneSociale])
   @@index([codiceFiscale])
@@ -930,4 +932,73 @@ model StudioAtecoCode {
 
   @@index([codice])
   @@map("studio_ateco_codes")
+}
+
+// Anagrafica Clienti e Fornitori propria di ciascuna azienda in contabilità (auto-popolata da XML FatturaPA)
+model CompanyCounterparty {
+  id                   String   @id @default(cuid())
+  companyId            String
+  tipo                 String   @default("CLIENTE") // "CLIENTE" | "FORNITORE" | "ENTRAMBI"
+  contoContabileCodice String?  // es. "C-0001" o "F-0001"
+  denominazione        String
+  partitaIva           String?
+  codiceFiscale        String?
+  indirizzo            String?
+  cap                  String?
+  comune               String?
+  provincia            String?
+  nazione              String?  @default("IT")
+  codiceSdi            String?
+  pec                  String?
+  note                 String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  company          Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  importedInvoices CompanyImportedXmlInvoice[]
+
+  @@index([companyId])
+  @@index([companyId, tipo])
+  @@index([partitaIva])
+  @@index([codiceFiscale])
+  @@map("company_counterparties")
+}
+
+// Coda di importazione XML FatturaPA (Attive Vendite / Passive Acquisti) per singola azienda
+model CompanyImportedXmlInvoice {
+  id                String   @id @default(cuid())
+  companyId         String
+  direzione         String   @default("VENDITA") // "VENDITA" | "ACQUISTO"
+  nomeFile          String
+  xmlHash           String   // SHA-256 per idempotenza (niente duplicati)
+  tipoDocumento     String   @default("TD01") // TD01, TD04 (NC), TD24, ecc.
+  numeroDocumento   String
+  dataDocumento     DateTime @db.Date
+  controparteId     String?
+  controparteNome   String
+  contropartePiva   String?
+  controparteCf     String?
+  imponibile        Decimal  @default(0) @db.Decimal(12, 2)
+  impostaIva        Decimal  @default(0) @db.Decimal(12, 2)
+  totaleDocumento   Decimal  @default(0) @db.Decimal(12, 2)
+  ritenutaImporto   Decimal? @db.Decimal(12, 2)
+  bolloImporto      Decimal? @db.Decimal(12, 2)
+  castellettoIva    Json?    // [{ aliquota, imponibile, imposta, natura, esigibilita }]
+  righeDettaglio    Json?    // [{ numeroLinea, descrizione, quantita, prezzoUnitario, prezzoTotale, aliquotaIva, natura }]
+  datiCedente       Json?
+  datiCessionario   Json?
+  stato             String   @default("DA_CONTABILIZZARE") // "DA_CONTABILIZZARE" | "CONTABILIZZATA" | "SCARTATA"
+  accountingEntryId String?
+  registroAssegnato String?
+  protocolloAssegnato Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  controparte CompanyCounterparty? @relation(fields: [controparteId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, xmlHash])
+  @@index([companyId, direzione])
+  @@index([stato])
+  @@map("company_imported_xml_invoices")
 }

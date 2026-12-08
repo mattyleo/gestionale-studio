@@ -289,6 +289,69 @@ export async function assureDbSchemaAligned() {
     `)
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "studio_ateco_codes_codice_idx" ON "studio_ateco_codes"("codice")`)
 
+    // 12. Tabella company_counterparties (Anagrafica Clienti e Fornitori propria di ogni azienda in contabilità)
+    await executeSingleStatement(`
+      CREATE TABLE IF NOT EXISTS "company_counterparties" (
+        "id" TEXT PRIMARY KEY,
+        "companyId" TEXT NOT NULL,
+        "tipo" TEXT NOT NULL DEFAULT 'CLIENTE',
+        "contoContabileCodice" TEXT,
+        "denominazione" TEXT NOT NULL,
+        "partitaIva" TEXT,
+        "codiceFiscale" TEXT,
+        "indirizzo" TEXT,
+        "cap" TEXT,
+        "comune" TEXT,
+        "provincia" TEXT,
+        "nazione" TEXT DEFAULT 'IT',
+        "codiceSdi" TEXT,
+        "pec" TEXT,
+        "note" TEXT,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "company_counterparties_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE CASCADE ON UPDATE CASCADE
+      )
+    `)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_counterparties_companyId_idx" ON "company_counterparties"("companyId")`)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_counterparties_companyId_tipo_idx" ON "company_counterparties"("companyId", "tipo")`)
+
+    // 13. Tabella company_imported_xml_invoices (Fatture XML FatturaPA importate per singola azienda)
+    await executeSingleStatement(`
+      CREATE TABLE IF NOT EXISTS "company_imported_xml_invoices" (
+        "id" TEXT PRIMARY KEY,
+        "companyId" TEXT NOT NULL,
+        "direzione" TEXT NOT NULL DEFAULT 'VENDITA',
+        "nomeFile" TEXT NOT NULL,
+        "xmlHash" TEXT NOT NULL,
+        "tipoDocumento" TEXT NOT NULL DEFAULT 'TD01',
+        "numeroDocumento" TEXT NOT NULL,
+        "dataDocumento" DATE NOT NULL,
+        "controparteId" TEXT,
+        "controparteNome" TEXT NOT NULL,
+        "contropartePiva" TEXT,
+        "controparteCf" TEXT,
+        "imponibile" DECIMAL(12, 2) NOT NULL DEFAULT 0,
+        "impostaIva" DECIMAL(12, 2) NOT NULL DEFAULT 0,
+        "totaleDocumento" DECIMAL(12, 2) NOT NULL DEFAULT 0,
+        "ritenutaImporto" DECIMAL(12, 2),
+        "bolloImporto" DECIMAL(12, 2),
+        "castellettoIva" JSONB,
+        "righeDettaglio" JSONB,
+        "datiCedente" JSONB,
+        "datiCessionario" JSONB,
+        "stato" TEXT NOT NULL DEFAULT 'DA_CONTABILIZZARE',
+        "accountingEntryId" TEXT,
+        "registroAssegnato" TEXT,
+        "protocolloAssegnato" INTEGER,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "company_imported_xml_invoices_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+        CONSTRAINT "company_imported_xml_invoices_controparteId_fkey" FOREIGN KEY ("controparteId") REFERENCES "company_counterparties"("id") ON DELETE SET NULL ON UPDATE CASCADE
+      )
+    `)
+    await executeSingleStatement(`CREATE UNIQUE INDEX IF NOT EXISTS "company_imported_xml_invoices_companyId_xmlHash_key" ON "company_imported_xml_invoices"("companyId", "xmlHash")`)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_imported_xml_invoices_companyId_direzione_idx" ON "company_imported_xml_invoices"("companyId", "direzione")`)
+
     isAligned = true
   } catch (err: any) {
     console.warn('Avviso allineamento schema runtime saltato o già presente:', err?.message)

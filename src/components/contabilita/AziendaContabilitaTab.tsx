@@ -67,6 +67,7 @@ import {
 } from '@/lib/causali-contabili'
 import { TabelloneCorrispettiviView, LibroGiornaleView } from './CorrispettiviLibroGiornaleTabs'
 import { MascheraRegistrazioneVendite } from './MascheraRegistrazioneVendite'
+import { ImportaFattureXmlVendite } from './ImportaFattureXmlVendite'
 
 interface AziendaContabilitaTabProps {
   aziendaId: string
@@ -802,6 +803,9 @@ export function AziendaContabilitaTab({
           <TabsTrigger value="prima-nota" className="gap-1.5 text-xs">
             <FileSpreadsheet className="h-3.5 w-3.5" /> Registri IVA &amp; Prima Nota ({datiContabili?.primaNota?.length ?? 0})
           </TabsTrigger>
+          <TabsTrigger value="fatture-xml-vendite" className="gap-1.5 text-xs font-bold text-emerald-800 data-[state=active]:bg-emerald-50 data-[state=active]:text-emerald-900">
+            <FileText className="h-3.5 w-3.5 text-emerald-600" /> Fatture Emesse (XML)
+          </TabsTrigger>
           <TabsTrigger value="maschera-vendite" className="gap-1.5 text-xs font-semibold text-blue-800 data-[state=active]:bg-blue-50 data-[state=active]:text-blue-900">
             <FileText className="h-3.5 w-3.5 text-blue-600" /> Registra Vendite
           </TabsTrigger>
@@ -1156,6 +1160,18 @@ export function AziendaContabilitaTab({
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* 1-XML. TAB: IMPORTAZIONE FATTURE EMESSE DA XML + ANAGRAFICA CLIENTI DITTA */}
+        <TabsContent value="fatture-xml-vendite" className="space-y-4">
+          <ImportaFattureXmlVendite
+            aziendaId={aziendaId}
+            aziendaNome={aziendaNome}
+            onContabilizzato={() => {
+              caricaContabilita()
+              onDatiAggiornati?.()
+            }}
+          />
         </TabsContent>
 
         {/* 1a. TAB: MASCHERA OPERATIVA REGISTRAZIONE IVA VENDITE */}
