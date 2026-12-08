@@ -141,6 +141,11 @@ export default function AziendaDettaglioPage() {
     cap: '',
     comune: '',
     provincia: '',
+    regione: '',
+    codiceRegioneF24: '',
+    codiceCatastaleComune: '',
+    comuneDomicilio1Gennaio: '',
+    dataVariazioneResidenza: '',
     paese: 'IT',
     emailAmministrativa: '',
     telefono: '',
@@ -214,6 +219,13 @@ export default function AziendaDettaglioPage() {
         cap: datiAz.cap || '',
         comune: datiAz.comune || '',
         provincia: datiAz.provincia || '',
+        regione: datiAz.regione || '',
+        codiceRegioneF24: datiAz.codiceRegioneF24 || '',
+        codiceCatastaleComune: datiAz.codiceCatastaleComune || '',
+        comuneDomicilio1Gennaio: datiAz.comuneDomicilio1Gennaio || '',
+        dataVariazioneResidenza: datiAz.dataVariazioneResidenza
+          ? new Date(datiAz.dataVariazioneResidenza).toISOString().split('T')[0]
+          : '',
         paese: datiAz.paese || 'IT',
         emailAmministrativa: datiAz.emailAmministrativa || '',
         telefono: datiAz.telefono || '',
@@ -693,6 +705,9 @@ export default function AziendaDettaglioPage() {
                               ...prev,
                               comune: c.nome,
                               provincia: c.provincia || prev.provincia,
+                              regione: c.regione || prev.regione,
+                              codiceRegioneF24: c.codiceRegioneF24 || prev.codiceRegioneF24,
+                              codiceCatastaleComune: c.codiceCatastale || prev.codiceCatastaleComune,
                             }))
                             setComuniDropdownOpen(false)
                           }}
@@ -700,7 +715,7 @@ export default function AziendaDettaglioPage() {
                         >
                           <span className="font-medium text-gray-800">{c.nome}</span>
                           <span className="font-mono text-[10px] text-blue-700">
-                            {c.provincia} • {c.codiceCatastale}
+                            {c.provincia} • {c.regione || '—'} • {c.codiceCatastale}
                           </span>
                         </button>
                       ))}
@@ -713,6 +728,59 @@ export default function AziendaDettaglioPage() {
                     id="paese"
                     value={form.paese}
                     onChange={(e) => setForm({ ...form, paese: e.target.value.toUpperCase() })}
+                  />
+                </div>
+              </div>
+
+              {/* Regione, Codice Catastale (Addizionali IRPEF / IMU) & Domicilio Fiscale 1° Gennaio */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <div className="space-y-1">
+                  <Label htmlFor="regione" className="text-xs font-semibold text-slate-700">
+                    Regione {form.codiceRegioneF24 ? <span className="font-mono text-[10px] text-blue-700">(F24: {form.codiceRegioneF24})</span> : null}
+                  </Label>
+                  <Input
+                    id="regione"
+                    placeholder="Auto da Comune ANPR (es. Emilia-Romagna)"
+                    value={form.regione}
+                    onChange={(e) => setForm({ ...form, regione: e.target.value })}
+                    className="bg-white text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="codiceCatastaleComune" className="text-xs font-semibold text-slate-700">
+                    Cod. Catastale (Add. Com. / IMU)
+                  </Label>
+                  <Input
+                    id="codiceCatastaleComune"
+                    placeholder="es. H223 / B354"
+                    value={form.codiceCatastaleComune}
+                    onChange={(e) => setForm({ ...form, codiceCatastaleComune: e.target.value.toUpperCase() })}
+                    maxLength={4}
+                    className="bg-white font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="comuneDomicilio1Gennaio" className="text-xs font-semibold text-slate-700">
+                    Domicilio al 1° Gennaio (se variato)
+                  </Label>
+                  <Input
+                    id="comuneDomicilio1Gennaio"
+                    placeholder="es. Bibbiano (se trasferito in anno)"
+                    value={form.comuneDomicilio1Gennaio}
+                    onChange={(e) => setForm({ ...form, comuneDomicilio1Gennaio: e.target.value })}
+                    className="bg-white text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="dataVariazioneResidenza" className="text-xs font-semibold text-slate-700">
+                    Data Variazione Residenza
+                  </Label>
+                  <Input
+                    id="dataVariazioneResidenza"
+                    type="date"
+                    value={form.dataVariazioneResidenza}
+                    onChange={(e) => setForm({ ...form, dataVariazioneResidenza: e.target.value })}
+                    className="bg-white text-xs"
                   />
                 </div>
               </div>

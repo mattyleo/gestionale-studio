@@ -24,7 +24,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
-type TabTipo = 'comuni' | 'province' | 'regioni' | 'stati' | 'ateco' | 'causali' | 'piani-conti'
+type TabTipo = 'comuni' | 'province' | 'regioni' | 'stati' | 'ateco' | 'causali' | 'piani-conti' | 'codici-iva' | 'tributi-f24'
 
 export default function ArchivioTabellePage() {
   const [tab, setTab] = React.useState<TabTipo>('piani-conti')
@@ -111,7 +111,9 @@ export default function ArchivioTabellePage() {
             <Tabs value={tab} onValueChange={(v) => { setTab(v as TabTipo); setCerca('') }}>
               <TabsList className="flex flex-wrap h-auto gap-1 bg-white border p-1">
                 <TabsTrigger value="piani-conti" className="text-xs">Piani dei Conti</TabsTrigger>
-                <TabsTrigger value="causali" className="text-xs">Causali Contabili</TabsTrigger>
+                <TabsTrigger value="causali" className="text-xs">Causali</TabsTrigger>
+                <TabsTrigger value="codici-iva" className="text-xs">Codici IVA</TabsTrigger>
+                <TabsTrigger value="tributi-f24" className="text-xs">Tributi F24</TabsTrigger>
                 <TabsTrigger value="ateco" className="text-xs">ATECO 2025/22</TabsTrigger>
                 <TabsTrigger value="comuni" className="text-xs">Comuni ANPR</TabsTrigger>
                 <TabsTrigger value="province" className="text-xs">Province</TabsTrigger>
@@ -307,6 +309,48 @@ export default function ArchivioTabellePage() {
                       <TableCell className="font-mono font-bold text-amber-800">{r.codiceF24}</TableCell>
                       <TableCell className="font-medium">{r.denominazione}</TableCell>
                       <TableCell className="font-mono text-gray-600">{r.codiceIstat}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : tab === 'codici-iva' ? (
+              <Table>
+                <TableHeader className="sticky top-0 bg-gray-100">
+                  <TableRow className="text-xs">
+                    <TableHead>Codice IVA</TableHead>
+                    <TableHead>Descrizione</TableHead>
+                    <TableHead>Aliquota</TableHead>
+                    <TableHead>Natura SdI</TableHead>
+                    <TableHead>Riferimento Normativo</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {righe.map((r: any) => (
+                    <TableRow key={r.codice} className="text-xs">
+                      <TableCell className="font-mono font-bold text-indigo-800">{r.codice}</TableCell>
+                      <TableCell className="font-medium">{r.descrizione}</TableCell>
+                      <TableCell className="font-mono">{r.aliquota}%</TableCell>
+                      <TableCell><Badge variant="outline" className="font-mono text-[10px]">{r.naturaSdi}</Badge></TableCell>
+                      <TableCell className="text-gray-600">{r.norma}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : tab === 'tributi-f24' ? (
+              <Table>
+                <TableHeader className="sticky top-0 bg-gray-100">
+                  <TableRow className="text-xs">
+                    <TableHead>Codice Tributo F24</TableHead>
+                    <TableHead>Sezione F24</TableHead>
+                    <TableHead>Descrizione Tributo / Versamento</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {righe.map((r: any) => (
+                    <TableRow key={r.codice} className="text-xs">
+                      <TableCell className="font-mono font-bold text-amber-800">{r.codice}</TableCell>
+                      <TableCell><Badge variant="secondary" className="text-[10px]">{r.sezione}</Badge></TableCell>
+                      <TableCell className="font-medium">{r.descrizione}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

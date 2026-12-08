@@ -172,6 +172,11 @@ model Company {
   cap                   String?
   comune                String?
   provincia             String?
+  regione               String?
+  codiceRegioneF24      String?
+  codiceCatastaleComune String?
+  comuneDomicilio1Gennaio String?
+  dataVariazioneResidenza DateTime?       @db.Date
   paese                 String            @default("IT")
   codiceDestinatarioSdi String?
   pec                   String?

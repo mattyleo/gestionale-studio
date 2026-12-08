@@ -1,6 +1,6 @@
 // src/app/api/comuni/route.ts
 // Ricerca istantanea Comuni Italiani attivi (Archivio Ufficiale ANPR — 7.894 comuni)
-// + Tabella Codici Regione F24
+// con Provincia, Codice Catastale (Belfiore), Regione e Codice Regione F24
 
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -13,6 +13,8 @@ interface ComuneCompact {
   p: string // SIGLAPROVINCIA
   c: string // CODCATASTALE (Belfiore)
   i: string // CODISTAT
+  r?: string // REGIONE
+  f?: string // CODICE REGIONE F24
 }
 
 const COMUNI = comuniAnpr as ComuneCompact[]
@@ -49,6 +51,8 @@ export async function GET(request: Request) {
       provincia: c.p,
       codiceCatastale: c.c,
       codiceIstat: c.i,
+      regione: c.r || '',
+      codiceRegioneF24: c.f || '',
     })),
     totaleComuni: COMUNI.length,
     ...(includiRegioni ? { regioniF24 } : {}),

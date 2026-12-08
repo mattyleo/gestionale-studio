@@ -76,10 +76,10 @@ export function Sidebar({ bozzeBadge = 0, daIncassareBadge = 0 }: SidebarProps) 
     },
     { href: '/pagamenti', label: 'Pagamenti', icon: CreditCard },
     { href: '/archivi', label: 'Archivio Documenti', icon: FolderArchive },
-    { href: '/tabelle', label: 'Archivio Tabelle', icon: Database },
     { href: '/programmi', label: 'Programmi Studio', icon: Monitor },
     { href: '/report', label: 'Report', icon: BarChart2 },
     { href: '/impostazioni', label: 'Impostazioni', icon: Settings },
+    { href: '/tabelle', label: 'Archivio Tabelle (Sistema)', icon: Database },
   ];
 
   const isActive = (href: string) => {
