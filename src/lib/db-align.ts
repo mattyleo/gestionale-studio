@@ -353,6 +353,14 @@ export async function assureDbSchemaAligned() {
     await executeSingleStatement(`CREATE UNIQUE INDEX IF NOT EXISTS "company_imported_xml_invoices_companyId_xmlHash_key" ON "company_imported_xml_invoices"("companyId", "xmlHash")`)
     await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "company_imported_xml_invoices_companyId_direzione_idx" ON "company_imported_xml_invoices"("companyId", "direzione")`)
 
+    // 14. Codici INPS e INAIL in anagrafica azienda (automatismo F24)
+    await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "codiceSedeInps" TEXT`)
+    await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "sedeInpsDescrizione" TEXT`)
+    await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "matricolaInps" TEXT`)
+    await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "codiceSedeInail" TEXT`)
+    await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "codiceDittaInail" TEXT`)
+    await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "numeroRiferimentoInail" TEXT`)
+
     isAligned = true
   } catch (err: any) {
     console.warn('Avviso allineamento schema runtime saltato o già presente:', err?.message)

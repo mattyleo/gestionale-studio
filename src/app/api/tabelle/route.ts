@@ -12,6 +12,7 @@ import regioniF24 from '@/data/regioni-f24.json'
 import statiEsteri from '@/data/stati-esteri.json'
 import ateco2025 from '@/data/ateco-2025.json'
 import pianiDeiConti from '@/data/piani-dei-conti.json'
+import sediInps from '@/data/sedi-inps.json'
 import { CAUSALI_CONTABILI, CATEGORIE_CAUSALI_LABEL } from '@/lib/causali-contabili'
 
 const CODICI_IVA_STUDIO = [
@@ -75,6 +76,7 @@ export async function GET(request: Request) {
     causali: CAUSALI_CONTABILI.length,
     codiciIva: CODICI_IVA_STUDIO.length,
     tributiF24: TRIBUTI_F24_STUDIO.length,
+    sediInps: (sediInps as any[]).length,
     pianiConti: Object.values(pianiDeiConti as Record<string, any>).reduce(
       (s, p) => s + (p?.conti?.length || 0),
       0
@@ -179,6 +181,16 @@ export async function GET(request: Request) {
         x.codice.toLowerCase().includes(cerca) ||
         x.descrizione.toLowerCase().includes(cerca) ||
         x.sezione.toLowerCase().includes(cerca)
+    )
+    return NextResponse.json({ conteggi, righe: list })
+  }
+
+  if (tipo === 'sedi-inps') {
+    const list = (sediInps as Array<{ codice: string; sede: string; visiteMediche: boolean; artigianiCommercianti: boolean; altriContributi: boolean }>).filter(
+      (x) =>
+        !cerca ||
+        x.codice.toLowerCase().includes(cerca) ||
+        x.sede.toLowerCase().includes(cerca)
     )
     return NextResponse.json({ conteggi, righe: list })
   }

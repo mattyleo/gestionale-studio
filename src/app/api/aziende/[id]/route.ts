@@ -47,6 +47,14 @@ const aggiornaAziendaSchema = z.object({
   gruppoAmmortamenti: z.string().optional().nullable(),
   registriIva: z.any().optional().nullable(),
 
+  // Codici Previdenziali & Assicurativi (INPS / INAIL per F24)
+  codiceSedeInps: z.string().optional().nullable(),
+  sedeInpsDescrizione: z.string().optional().nullable(),
+  matricolaInps: z.string().optional().nullable(),
+  codiceSedeInail: z.string().optional().nullable(),
+  codiceDittaInail: z.string().optional().nullable(),
+  numeroRiferimentoInail: z.string().optional().nullable(),
+
   // Settore di attività studio
   settoreAttivita: z.string().optional().nullable(),
 

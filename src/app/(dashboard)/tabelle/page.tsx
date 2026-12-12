@@ -24,7 +24,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
-type TabTipo = 'comuni' | 'province' | 'regioni' | 'stati' | 'ateco' | 'causali' | 'piani-conti' | 'codici-iva' | 'tributi-f24'
+type TabTipo = 'comuni' | 'province' | 'regioni' | 'stati' | 'ateco' | 'causali' | 'piani-conti' | 'codici-iva' | 'tributi-f24' | 'sedi-inps'
 
 export default function ArchivioTabellePage() {
   const [tab, setTab] = React.useState<TabTipo>('piani-conti')
@@ -114,6 +114,7 @@ export default function ArchivioTabellePage() {
                 <TabsTrigger value="causali" className="text-xs">Causali</TabsTrigger>
                 <TabsTrigger value="codici-iva" className="text-xs">Codici IVA</TabsTrigger>
                 <TabsTrigger value="tributi-f24" className="text-xs">Tributi F24</TabsTrigger>
+                <TabsTrigger value="sedi-inps" className="text-xs">Sedi INPS</TabsTrigger>
                 <TabsTrigger value="ateco" className="text-xs">ATECO 2025/22</TabsTrigger>
                 <TabsTrigger value="comuni" className="text-xs">Comuni ANPR</TabsTrigger>
                 <TabsTrigger value="province" className="text-xs">Province</TabsTrigger>
@@ -351,6 +352,41 @@ export default function ArchivioTabellePage() {
                       <TableCell className="font-mono font-bold text-amber-800">{r.codice}</TableCell>
                       <TableCell><Badge variant="secondary" className="text-[10px]">{r.sezione}</Badge></TableCell>
                       <TableCell className="font-medium">{r.descrizione}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : tab === 'sedi-inps' ? (
+              <Table>
+                <TableHeader className="sticky top-0 bg-gray-100">
+                  <TableRow className="text-xs">
+                    <TableHead>Codice Sede INPS</TableHead>
+                    <TableHead>Dizione Sede</TableHead>
+                    <TableHead className="text-center">Visite Mediche</TableHead>
+                    <TableHead className="text-center">Artigiani / Commercianti</TableHead>
+                    <TableHead className="text-center">Altri Contributi (DM10/CXX)</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {righe.map((r: any, i: number) => (
+                    <TableRow key={`${r.codice}-${r.sede}-${i}`} className="text-xs">
+                      <TableCell className="font-mono font-bold text-blue-800">{r.codice}</TableCell>
+                      <TableCell className="font-medium">{r.sede}</TableCell>
+                      <TableCell className="text-center">
+                        <Badge variant={r.visiteMediche ? 'default' : 'outline'} className="text-[10px]">
+                          {r.visiteMediche ? 'SI' : 'NO'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <Badge variant={r.artigianiCommercianti ? 'default' : 'outline'} className="text-[10px]">
+                          {r.artigianiCommercianti ? 'SI' : 'NO'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <Badge variant={r.altriContributi ? 'default' : 'outline'} className="text-[10px]">
+                          {r.altriContributi ? 'SI' : 'NO'}
+                        </Badge>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

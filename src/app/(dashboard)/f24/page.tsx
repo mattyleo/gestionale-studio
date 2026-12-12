@@ -1,12 +1,13 @@
 // src/app/(dashboard)/f24/page.tsx
 // Compilatore Modello F24 Ordinario (Web Nativo — Linux / Windows / Mac, zero Java)
-// Supporta tutte le 5 sezioni ufficiali AdE (Erario, INPS, Regioni, IMU/Enti Locali, INAIL),
-// auto-compilazione da Anagrafica ANPR (CF, Cod. Regione F24, Cod. Catastale, IBAN),
-// Stampa PDF A4, Export file telematico .f24 (con hash SHA-256) e Contabilizzazione 1-clic in Prima Nota (FIN-F24).
+// Tutte le 5 sezioni ufficiali AdE (Erario, INPS, Regioni, IMU/Enti Locali, INAIL) a piena larghezza,
+// auto-compilazione da Anagrafica (CF, Regione F24, Catastale, IBAN, Cod. Sede INPS + Matricola INPS, Cod. Sede/Ditta INAIL),
+// Stampa PDF A4, Export Tracciato Ministeriale 1.900 caratteri (A/M/V/Z) con SHA-256 e Contabilizzazione 1-clic in Prima Nota.
 
 'use client'
 
 import * as React from 'react'
+import Link from 'next/link'
 import {
   Landmark,
   Plus,
@@ -17,6 +18,9 @@ import {
   AlertCircle,
   CheckCircle2,
   Sparkles,
+  ExternalLink,
+  ShieldCheck,
+  Info,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -27,72 +31,25 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useToast } from '@/hooks/use-toast'
 import { formatEuro } from '@/lib/utils'
+import sediInpsData from '@/data/sedi-inps.json'
+import {
+  generaTracciatoF24Ministeriale,
+  validaDelegaF24,
+  r2,
+  type F24RigaErario,
+  type F24RigaInps,
+  type F24RigaRegioni,
+  type F24RigaImu,
+  type F24RigaInail,
+} from '@/lib/f24-telematico'
 
-interface RigaErario {
-  id: string
-  codiceTributo: string
-  rateazione: string
-  anno: string
-  debito: string
-  credito: string
-}
-
-interface RigaInps {
-  id: string
-  codiceSede: string
-  causale: string
-  matricola: string
-  periodoDa: string
-  periodoA: string
-  debito: string
-  credito: string
-}
-
-interface RigaRegioni {
-  id: string
-  codiceRegione: string
-  codiceTributo: string
-  rateazione: string
-  anno: string
-  debito: string
-  credito: string
-}
-
-interface RigaImu {
-  id: string
-  codiceEnte: string
-  codiceTributo: string
-  ravv: boolean
-  acc: boolean
-  saldo: boolean
-  numImmobili: string
-  anno: string
-  debito: string
-  credito: string
-}
-
-interface RigaInail {
-  id: string
-  codiceSede: string
-  posizione: string
-  numeroRif: string
-  causale: string
-  debito: string
-  credito: string
-}
-
-function r2(n: number) {
-  return Math.round((n + Number.EPSILON) * 100) / 100
-}
-
-function padRight(s: string, len: number): string {
-  return (s || '').slice(0, len).padEnd(len, ' ')
-}
-
-function padNumCents(val: number, len: number): string {
-  const cents = Math.round(Math.max(0, val) * 100)
-  return String(cents).padStart(len, '0').slice(-len)
-}
+const SEDI_INPS = sediInpsData as Array<{
+  codice: string
+  sede: string
+  visiteMediche: boolean
+  artigianiCommercianti: boolean
+  altriContributi: boolean
+}>
 
 export default function ModelloF24Page() {
   const { toast } = useToast()
@@ -101,6 +58,7 @@ export default function ModelloF24Page() {
 
   const [aziende, setAziende] = React.useState<any[]>([])
   const [aziendaId, setAziendaId] = React.useState<string>('')
+  const [cfStudioIntermediario, setCfStudioIntermediario] = React.useState<string>('')
   const [contribuente, setContribuente] = React.useState({
     codiceFiscale: '',
     denominazione: '',
@@ -109,30 +67,60 @@ export default function ModelloF24Page() {
     codiceCatastale: '',
     codiceRegioneF24: '',
     iban: '',
+    codiceSedeInps: '',
+    sedeInpsDescrizione: '',
+    matricolaInps: '',
+    codiceSedeInail: '',
+    codiceDittaInail: '',
+    numeroRiferimentoInail: '',
     dataVersamento: new Date().toISOString().split('T')[0],
   })
 
-  const [erario, setErario] = React.useState<RigaErario[]>([
+  const [erario, setErario] = React.useState<F24RigaErario[]>([
     { id: 'e1', codiceTributo: '6001', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' },
   ])
-  const [inps, setInps] = React.useState<RigaInps[]>([])
-  const [regioni, setRegioni] = React.useState<RigaRegioni[]>([])
-  const [imu, setImu] = React.useState<RigaImu[]>([])
-  const [inail, setInail] = React.useState<RigaInail[]>([])
+  const [inps, setInps] = React.useState<F24RigaInps[]>([])
+  const [regioni, setRegioni] = React.useState<F24RigaRegioni[]>([])
+  const [imu, setImu] = React.useState<F24RigaImu[]>([])
+  const [inail, setInail] = React.useState<F24RigaInail[]>([])
+
   const [contabilizzando, setContabilizzando] = React.useState(false)
-  const [ultimoHashSha256, setUltimoHashSha256] = React.useState<string>('')
+  const [ultimoExportInfo, setUltimoExportInfo] = React.useState<{
+    nomeFile: string
+    numeroRecord: number
+    dimensioneByte: number
+    sha256: string
+  } | null>(null)
+  const [erroriValidazione, setErroriValidazione] = React.useState<string[]>([])
 
   React.useEffect(() => {
-    fetch('/api/aziende?perPagina=200')
+    fetch('/api/aziende?perPagina=300')
       .then((r) => r.json())
       .then((d) => setAziende(d.aziende || []))
+      .catch(() => {})
+
+    // Carica C.F. dello Studio Emittente (se configurato) per il Record A (intermediario)
+    fetch('/api/impostazioni')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const cf = d?.issuer?.codiceFiscale || d?.codiceFiscale || ''
+        if (cf) setCfStudioIntermediario(String(cf).trim().toUpperCase())
+      })
       .catch(() => {})
   }, [])
 
   const selezionaAzienda = (id: string) => {
     setAziendaId(id)
+    setErroriValidazione([])
     const az = aziende.find((a) => a.id === id)
     if (!az) return
+
+    const sedeInps = (az.codiceSedeInps || '').trim().padStart(az.codiceSedeInps ? 4 : 0, '0')
+    const matrInps = (az.matricolaInps || '').trim().toUpperCase()
+    const sedeInail = (az.codiceSedeInail || '').trim()
+    const dittaInail = (az.codiceDittaInail || '').trim()
+    const rifInail = (az.numeroRiferimentoInail || '').trim()
+
     setContribuente((prev) => ({
       ...prev,
       codiceFiscale: (az.codiceFiscale || az.partitaIva || '').toUpperCase(),
@@ -141,8 +129,41 @@ export default function ModelloF24Page() {
       provincia: az.provincia || '',
       codiceCatastale: az.codiceCatastaleComune || '',
       codiceRegioneF24: az.codiceRegioneF24 || '',
-      iban: az.ibanRiferimento || '',
+      iban: (az.ibanRiferimento || '').toUpperCase().replace(/\s+/g, ''),
+      codiceSedeInps: sedeInps,
+      sedeInpsDescrizione: az.sedeInpsDescrizione || '',
+      matricolaInps: matrInps,
+      codiceSedeInail: sedeInail,
+      codiceDittaInail: dittaInail,
+      numeroRiferimentoInail: rifInail,
     }))
+
+    // Automatismo: aggiorna automaticamente eventuali righe INPS/INAIL/Regioni/IMU già aperte con i codici anagrafici
+    if (sedeInps || matrInps) {
+      setInps((prev) =>
+        prev.map((r) => ({
+          ...r,
+          codiceSede: r.codiceSede || sedeInps,
+          matricola: r.matricola || matrInps,
+        }))
+      )
+    }
+    if (sedeInail || dittaInail) {
+      setInail((prev) =>
+        prev.map((r) => ({
+          ...r,
+          codiceSede: r.codiceSede || sedeInail,
+          posizione: r.posizione || dittaInail,
+          numeroRif: r.numeroRif || rifInail,
+        }))
+      )
+    }
+    if (az.codiceRegioneF24) {
+      setRegioni((prev) => prev.map((r) => ({ ...r, codiceRegione: r.codiceRegione || az.codiceRegioneF24 })))
+    }
+    if (az.codiceCatastaleComune) {
+      setImu((prev) => prev.map((r) => ({ ...r, codiceEnte: r.codiceEnte || az.codiceCatastaleComune })))
+    }
   }
 
   // Calcoli Sezioni & Saldo Finale
@@ -163,6 +184,37 @@ export default function ModelloF24Page() {
     return { e, i, reg, im, ina, saldoFinale, totDebiti, totCrediti }
   }, [erario, inps, regioni, imu, inail])
 
+  const aggiungiRigoInps = (causaleDefault = 'DM10') => {
+    setInps((p) => [
+      ...p,
+      {
+        id: `i-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        codiceSede: contribuente.codiceSedeInps || '',
+        causale: causaleDefault,
+        matricola: contribuente.matricolaInps || '',
+        periodoDa: `${meseCorrente}/${annoCorrente}`,
+        periodoA: `${meseCorrente}/${annoCorrente}`,
+        debito: '',
+        credito: '',
+      },
+    ])
+  }
+
+  const aggiungiRigoInail = () => {
+    setInail((p) => [
+      ...p,
+      {
+        id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        codiceSede: contribuente.codiceSedeInail || '',
+        posizione: contribuente.codiceDittaInail || '',
+        numeroRif: contribuente.numeroRiferimentoInail || '',
+        causale: 'P',
+        debito: '',
+        credito: '',
+      },
+    ])
+  }
+
   // Preset rapidi di studio
   const aggiungiPreset = (tipo: string) => {
     if (tipo === 'RIT_1040') {
@@ -172,13 +224,19 @@ export default function ModelloF24Page() {
     } else if (tipo === 'FORF_1792') {
       setErario((p) => [...p, { id: `e-${Date.now()}`, codiceTributo: '1792', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' }])
     } else if (tipo === 'INPS_DM10') {
-      setInps((p) => [...p, { id: `i-${Date.now()}`, codiceSede: '', causale: 'DM10', matricola: '', periodoDa: `${meseCorrente}/${annoCorrente}`, periodoA: `${meseCorrente}/${annoCorrente}`, debito: '', credito: '' }])
+      aggiungiRigoInps('DM10')
+    } else if (tipo === 'INPS_CXX') {
+      aggiungiRigoInps('CXX')
+    } else if (tipo === 'INPS_AF') {
+      aggiungiRigoInps('AF')
+    } else if (tipo === 'INAIL_P') {
+      aggiungiRigoInail()
     } else if (tipo === 'ADD_REG') {
       setRegioni((p) => [...p, { id: `r-${Date.now()}`, codiceRegione: contribuente.codiceRegioneF24 || '06', codiceTributo: '3801', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' }])
     } else if (tipo === 'IMU_3918') {
-      setImu((p) => [...p, { id: `m-${Date.now()}`, codiceEnte: contribuente.codiceCatastale || 'H223', codiceTributo: '3918', ravv: false, acc: false, saldo: true, numImmobili: '1', anno: annoCorrente, debito: '', credito: '' }])
+      setImu((p) => [...p, { id: `m-${Date.now()}`, codiceEnte: contribuente.codiceCatastale || '', codiceTributo: '3918', ravv: false, acc: false, saldo: true, numImmobili: '1', anno: annoCorrente, debito: '', credito: '' }])
     } else if (tipo === 'ADD_COM') {
-      setImu((p) => [...p, { id: `m-${Date.now()}`, codiceEnte: contribuente.codiceCatastale || 'H223', codiceTributo: '3844', ravv: false, acc: false, saldo: true, numImmobili: '', anno: annoCorrente, debito: '', credito: '' }])
+      setImu((p) => [...p, { id: `m-${Date.now()}`, codiceEnte: contribuente.codiceCatastale || '', codiceTributo: '3844', ravv: false, acc: false, saldo: true, numImmobili: '', anno: annoCorrente, debito: '', credito: '' }])
     }
   }
 
@@ -221,13 +279,13 @@ export default function ModelloF24Page() {
         <h1>MODELLO DI PAGAMENTO UNIFICATO — F24 ORDINARIO</h1>
         <div><strong>Contribuente:</strong> ${contribuente.denominazione || '—'} &nbsp;|&nbsp; <strong>Codice Fiscale:</strong> <span class="mono">${contribuente.codiceFiscale || '—'}</span></div>
         <div><strong>Domicilio Fiscale:</strong> ${contribuente.comune || '—'} (${contribuente.provincia || '—'}) &nbsp;|&nbsp; <strong>Data Scadenza / Addebito:</strong> ${contribuente.dataVersamento}</div>
-        <div><strong>IBAN Addebito:</strong> <span class="mono">${contribuente.iban || 'Non indicato'}</span></div>
+        <div><strong>IBAN Addebito:</strong> <span class="mono">${contribuente.iban || 'Non indicato (o saldo zero)'}</span></div>
       </div>
       ${renderSez('SEZIONE ERARIO', ['Cod. Tributo', 'Rateaz./Mese', 'Anno Rif.', 'Importi a Debito (€)', 'Importi a Credito (€)'], eRows, totali.e)}
       ${renderSez('SEZIONE INPS', ['Cod. Sede', 'Causale', 'Matricola INPS', 'Periodo', 'Importi a Debito (€)', 'Importi a Credito (€)'], iRows, totali.i)}
       ${renderSez('SEZIONE REGIONI', ['Cod. Regione', 'Cod. Tributo', 'Rateaz./Mese', 'Anno Rif.', 'Importi a Debito (€)', 'Importi a Credito (€)'], rRows, totali.reg)}
       ${renderSez('SEZIONE IMU ED ALTRI TRIBUTI LOCALI', ['Cod. Ente', 'Cod. Tributo', 'Opzioni', 'Anno Rif.', 'Importi a Debito (€)', 'Importi a Credito (€)'], mRows, totali.im)}
-      ${renderSez('SEZIONE ALTRI ENTI PREVIDENZIALI (INAIL)', ['Cod. Sede', 'Posizione', 'N. Rif.', 'Causale', 'Importi a Debito (€)', 'Importi a Credito (€)'], aRows, totali.ina)}
+      ${renderSez('SEZIONE ALTRI ENTI PREVIDENZIALI (INAIL)', ['Cod. Sede', 'Cod. Ditta / Pos.', 'N. Rif.', 'Causale', 'Importi a Debito (€)', 'Importi a Credito (€)'], aRows, totali.ina)}
       <div class="saldo">
         <span>SALDO FINALE DA VERSARE (EURO)</span>
         <span>€ ${totali.saldoFinale.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -240,74 +298,73 @@ export default function ModelloF24Page() {
     w.document.close()
   }
 
-  // Esportazione tracciato telematico .f24 (record strutturato AdE + calcolo SHA-256 nativo)
+  // Esportazione tracciato ministeriale F24 (Record A / M / V / Z a lunghezza fissa 1.900 byte ASCII)
   const scaricaFileTelematicoF24 = async () => {
-    if (!contribuente.codiceFiscale.trim()) {
-      toast({ title: 'Inserisci il Codice Fiscale del contribuente', variant: 'destructive' })
+    const payload = {
+      contribuente: {
+        ...contribuente,
+        cfIntermediario: cfStudioIntermediario || undefined,
+        tipoFornitore: cfStudioIntermediario ? '10' : '01',
+      },
+      erario,
+      inps,
+      regioni,
+      imu,
+      inail,
+    }
+
+    const check = validaDelegaF24(payload)
+    setErroriValidazione(check.errori)
+
+    if (!check.valido) {
+      toast({
+        title: `Trovati ${check.errori.length} errori formali F24`,
+        description: check.errori[0],
+        variant: 'destructive',
+      })
       return
     }
-    if (totali.saldoFinale < 0) {
-      toast({ title: 'Saldo Finale negativo non ammesso', variant: 'destructive' })
-      return
-    }
 
-    const dataCompatta = contribuente.dataVersamento.replace(/-/g, '') // YYYYMMDD
-    const cf = padRight(contribuente.codiceFiscale.toUpperCase(), 16)
-    const denom = padRight(contribuente.denominazione.toUpperCase(), 55)
-    const iban = padRight(contribuente.iban.replace(/\s+/g, '').toUpperCase(), 27)
+    try {
+      const res = generaTracciatoF24Ministeriale(payload)
 
-    const lines: string[] = []
-    // Record A (Testa flusso F24 telematico)
-    lines.push(`A${' '.repeat(14)}F24A0${' '.repeat(14)}${cf}${dataCompatta}${padNumCents(totali.saldoFinale, 15)}`)
-    // Record M (Dati contribuente e IBAN addebito)
-    lines.push(`M${cf}${denom}${padRight(contribuente.comune.toUpperCase(), 40)}${padRight(contribuente.provincia.toUpperCase(), 2)}${iban}${dataCompatta}`)
-    // Record V (Dettaglio tributi per sezione)
-    for (const x of erario) {
-      if ((parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) <= 0) continue
-      lines.push(`V-ERARIO|${padRight(x.codiceTributo, 4)}|${padRight(x.rateazione, 4)}|${padRight(x.anno, 4)}|${padNumCents(parseFloat(x.debito) || 0, 15)}|${padNumCents(parseFloat(x.credito) || 0, 15)}`)
-    }
-    for (const x of inps) {
-      if ((parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) <= 0) continue
-      lines.push(`V-INPS|${padRight(x.codiceSede, 4)}|${padRight(x.causale, 4)}|${padRight(x.matricola, 17)}|${padRight(x.periodoDa, 7)}|${padRight(x.periodoA, 7)}|${padNumCents(parseFloat(x.debito) || 0, 15)}|${padNumCents(parseFloat(x.credito) || 0, 15)}`)
-    }
-    for (const x of regioni) {
-      if ((parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) <= 0) continue
-      lines.push(`V-REGIONI|${padRight(x.codiceRegione, 2)}|${padRight(x.codiceTributo, 4)}|${padRight(x.rateazione, 4)}|${padRight(x.anno, 4)}|${padNumCents(parseFloat(x.debito) || 0, 15)}|${padNumCents(parseFloat(x.credito) || 0, 15)}`)
-    }
-    for (const x of imu) {
-      if ((parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) <= 0) continue
-      lines.push(`V-IMU|${padRight(x.codiceEnte, 4)}|${padRight(x.codiceTributo, 4)}|${x.ravv ? '1' : '0'}${x.acc ? '1' : '0'}${x.saldo ? '1' : '0'}|${padRight(x.anno, 4)}|${padNumCents(parseFloat(x.debito) || 0, 15)}|${padNumCents(parseFloat(x.credito) || 0, 15)}`)
-    }
-    for (const x of inail) {
-      if ((parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) <= 0) continue
-      lines.push(`V-INAIL|${padRight(x.codiceSede, 5)}|${padRight(x.posizione, 9)}|${padRight(x.numeroRif, 6)}|${padRight(x.causale, 2)}|${padNumCents(parseFloat(x.debito) || 0, 15)}|${padNumCents(parseFloat(x.credito) || 0, 15)}`)
-    }
-    // Record Z (Coda flusso)
-    lines.push(`Z${' '.repeat(14)}${String(lines.length + 1).padStart(9, '0')}${padNumCents(totali.saldoFinale, 15)}`)
+      let hex = ''
+      if (typeof window !== 'undefined' && window.crypto?.subtle) {
+        const buf = new TextEncoder().encode(res.contenuto)
+        const hashBuf = await window.crypto.subtle.digest('SHA-256', buf)
+        hex = Array.from(new Uint8Array(hashBuf))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('')
+      }
 
-    const content = lines.join('\r\n') + '\r\n'
-    // Calcolo SHA-256 nativo WebCrypto (verifica integrità come da specifiche AdE Linux/Mac)
-    if (typeof window !== 'undefined' && window.crypto?.subtle) {
-      const buf = new TextEncoder().encode(content)
-      const hashBuf = await window.crypto.subtle.digest('SHA-256', buf)
-      const hex = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, '0')).join('')
-      setUltimoHashSha256(hex)
-    }
+      setUltimoExportInfo({
+        nomeFile: res.nomeFile,
+        numeroRecord: res.numeroRecord,
+        dimensioneByte: res.dimensioneByte,
+        sha256: hex,
+      })
 
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `F24_${contribuente.codiceFiscale.trim()}_${dataCompatta}.f24`
-    a.click()
-    URL.revokeObjectURL(url)
-    toast({ title: '✅ File .f24 generato', description: 'Pronto per il controllo/invio tramite Entratel / Fisconline.' })
+      const blob = new Blob([res.contenuto], { type: 'text/plain;charset=iso-8859-1' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = res.nomeFile
+      a.click()
+      URL.revokeObjectURL(url)
+
+      toast({
+        title: '✅ File telematico .f24 generato (1.900 byte/record)',
+        description: `${res.numeroRecord} record A/M/V/Z (${res.dimensioneByte.toLocaleString('it-IT')} byte). Pronto per Desktop Telematico → Controlla.`,
+      })
+    } catch (e: any) {
+      toast({ title: 'Errore generazione file .f24', description: e.message, variant: 'destructive' })
+    }
   }
 
   // Contabilizzazione diretta in Prima Nota (Causale FIN-F24)
   const contabilizzaInPrimaNota = async () => {
     if (!aziendaId) {
-      toast({ title: 'Seleziona prima un\'azienda cliente dall\'elenco', variant: 'destructive' })
+      toast({ title: "Seleziona prima un'azienda cliente dall'elenco", variant: 'destructive' })
       return
     }
     if (totali.saldoFinale <= 0) {
@@ -321,6 +378,7 @@ export default function ModelloF24Page() {
         ...inps.filter((x) => parseFloat(x.debito) > 0).map((x) => x.causale),
         ...regioni.filter((x) => parseFloat(x.debito) > 0).map((x) => x.codiceTributo),
         ...imu.filter((x) => parseFloat(x.debito) > 0).map((x) => x.codiceTributo),
+        ...inail.filter((x) => parseFloat(x.debito) > 0).map((x) => `INAIL-${x.causale || 'P'}`),
       ].filter(Boolean)
 
       const res = await fetch(`/api/aziende/${aziendaId}/contabilita`, {
@@ -331,14 +389,14 @@ export default function ModelloF24Page() {
           dataDocumento: contribuente.dataVersamento,
           numeroDocumento: `F24-${contribuente.dataVersamento}`,
           descrizione: `Versamento Delega F24 (${codiciUsati.join(', ') || 'Tributi'})`,
-          anagraficaSoggetto: 'Erario / INPS / Enti Locali (F24)',
+          anagraficaSoggetto: 'Erario / INPS / INAIL / Enti Locali (F24)',
           registroCodice: 'GEN',
           tipoRegistro: 'GENERALE',
           causaleCodice: 'FIN-F24',
           isScritturaNoIva: true,
           segnoIva: 0,
           contoDareCodice: '2210',
-          contoDareNome: 'Erario c/IVA, Ritenute e Contributi INPS',
+          contoDareNome: 'Erario c/IVA, Ritenute e Contributi INPS/INAIL',
           contoAvereCodice: '1020',
           contoAvereNome: 'Banca c/c (addebito F24)',
           importoDare: totali.saldoFinale,
@@ -357,78 +415,181 @@ export default function ModelloF24Page() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+    <div className="space-y-5 max-w-6xl mx-auto pb-8">
+      {/* Datalist nativo con tutte le 209 Sedi INPS ufficiali AdE */}
+      <datalist id="sedi-inps-ade-list">
+        {SEDI_INPS.map((s, idx) => (
+          <option key={`${s.codice}-${idx}`} value={s.codice}>
+            {s.codice} — {s.sede}
+          </option>
+        ))}
+      </datalist>
+
+      {/* Header & Azioni principali */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Landmark className="h-6 w-6 text-blue-600" />
-            Compilatore Modello F24 Ordinario (Web Nativo Linux / Windows)
+            <Landmark className="h-6 w-6 text-blue-600 shrink-0" />
+            Compilatore Modello F24 Ordinario (Web Nativo)
           </h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            Compila, stampa in PDF A4, esporta il file telematico (.f24) con verifica SHA-256 e contabilizza in Prima Nota senza installare Java.
+            Pre-compilazione automatica da Anagrafica (INPS, INAIL, IBAN, Comune/Regione), stampa PDF A4 e file telematico ministeriale{' '}
+            <strong className="text-gray-700">1.900 caratteri (A/M/V/Z)</strong> per Desktop Telematico.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={stampaF24A4} className="text-xs">
             <Printer className="h-4 w-4 mr-1.5" /> Stampa F24 (PDF A4)
           </Button>
-          <Button variant="outline" size="sm" onClick={scaricaFileTelematicoF24} className="text-xs border-blue-300 text-blue-800 hover:bg-blue-50">
-            <Download className="h-4 w-4 mr-1.5" /> Esporta .f24 (Entratel)
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={scaricaFileTelematicoF24}
+            className="text-xs border-blue-400 text-blue-900 bg-blue-50 hover:bg-blue-100 font-semibold"
+          >
+            <Download className="h-4 w-4 mr-1.5" /> Esporta .f24 (1.900 car. Entratel)
           </Button>
-          <Button size="sm" onClick={contabilizzaInPrimaNota} disabled={contabilizzando || !aziendaId || totali.saldoFinale <= 0} className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white">
+          <Button
+            size="sm"
+            onClick={contabilizzaInPrimaNota}
+            disabled={contabilizzando || !aziendaId || totali.saldoFinale <= 0}
+            className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+          >
             <BookOpen className="h-4 w-4 mr-1.5" /> {contabilizzando ? 'Salvataggio...' : 'Contabilizza in Prima Nota'}
           </Button>
         </div>
       </div>
 
+      {/* Eventuali errori bloccanti rilevati in fase di export */}
+      {erroriValidazione.length > 0 && (
+        <div className="p-3.5 rounded-lg border-2 border-red-300 bg-red-50 text-red-900 text-xs space-y-1">
+          <div className="font-bold flex items-center gap-1.5 text-sm">
+            <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+            Controllo formale F24 — Correggi questi campi prima di esportare per Desktop Telematico:
+          </div>
+          <ul className="list-disc pl-5 space-y-0.5">
+            {erroriValidazione.map((err, i) => (
+              <li key={i}>{err}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* 1. Dati Contribuente & Auto-compilazione da Anagrafica */}
       <Card className="border shadow-sm">
-        <CardHeader className="pb-3 bg-blue-50/50 border-b">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <CardHeader className="pb-3 bg-blue-50/60 border-b">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-sm font-bold text-blue-950">1. Dati Contribuente &amp; Addebito Bancario</CardTitle>
+              <CardTitle className="text-sm font-bold text-blue-950">1. Dati Contribuente, Codici INPS/INAIL &amp; Addebito Bancario</CardTitle>
               <CardDescription className="text-xs">
-                Seleziona un cliente per pre-compilare C.F., Domicilio, Codice Regione F24, Codice Catastale Comune e IBAN.
+                Seleziona un cliente per caricare automaticamente C.F., Domicilio, Regione F24, IBAN, Sede/Matricola INPS e Posizione INAIL.
               </CardDescription>
             </div>
-            <Select value={aziendaId} onValueChange={selezionaAzienda}>
-              <SelectTrigger className="w-72 h-9 text-xs bg-white font-semibold">
-                <SelectValue placeholder="Seleziona cliente dallo Studio..." />
-              </SelectTrigger>
-              <SelectContent>
-                {aziende.map((a) => (
-                  <SelectItem key={a.id} value={a.id} className="text-xs">
-                    {a.ragioneSociale} {a.codiceFiscale ? `(${a.codiceFiscale})` : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-2">
+              <Select value={aziendaId} onValueChange={selezionaAzienda}>
+                <SelectTrigger className="w-72 h-9 text-xs bg-white font-semibold">
+                  <SelectValue placeholder="Seleziona cliente dallo Studio..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {aziende.map((a) => (
+                    <SelectItem key={a.id} value={a.id} className="text-xs">
+                      {a.ragioneSociale} {a.codiceFiscale ? `(${a.codiceFiscale})` : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {aziendaId && (
+                <Link href={`/aziende/${aziendaId}`} title="Apri Anagrafica Azienda per modificare codici INPS/INAIL/IBAN">
+                  <Button type="button" variant="outline" size="sm" className="h-9 text-xs bg-white">
+                    <ExternalLink className="h-3.5 w-3.5 mr-1" /> Anagrafica
+                  </Button>
+                </Link>
+              )}
+            </div>
           </div>
         </CardHeader>
-        <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold">Codice Fiscale *</Label>
-            <Input value={contribuente.codiceFiscale} onChange={(e) => setContribuente({ ...contribuente, codiceFiscale: e.target.value.toUpperCase() })} maxLength={16} className="h-8 font-mono text-xs" />
+
+        <CardContent className="p-4 space-y-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Codice Fiscale *</Label>
+              <Input
+                value={contribuente.codiceFiscale}
+                onChange={(e) => setContribuente({ ...contribuente, codiceFiscale: e.target.value.toUpperCase().replace(/\s+/g, '') })}
+                maxLength={16}
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+            <div className="space-y-1 lg:col-span-2">
+              <Label className="text-xs font-semibold">Cognome e Nome / Ragione Sociale *</Label>
+              <Input
+                value={contribuente.denominazione}
+                onChange={(e) => setContribuente({ ...contribuente, denominazione: e.target.value })}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Data Scadenza / Addebito *</Label>
+              <Input
+                type="date"
+                value={contribuente.dataVersamento}
+                onChange={(e) => setContribuente({ ...contribuente, dataVersamento: e.target.value })}
+                className="h-8 text-xs"
+              />
+            </div>
           </div>
-          <div className="space-y-1 lg:col-span-2">
-            <Label className="text-xs font-semibold">Cognome e Nome / Ragione Sociale *</Label>
-            <Input value={contribuente.denominazione} onChange={(e) => setContribuente({ ...contribuente, denominazione: e.target.value })} className="h-8 text-xs" />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Comune &amp; Prov. (Catastale)</Label>
+              <Input
+                value={`${contribuente.comune}${contribuente.provincia ? ` (${contribuente.provincia})` : ''}${contribuente.codiceCatastale ? ` — ${contribuente.codiceCatastale}` : ''}`}
+                readOnly
+                className="h-8 text-xs bg-slate-50"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Cod. Regione F24</Label>
+              <Input
+                value={contribuente.codiceRegioneF24}
+                onChange={(e) => setContribuente({ ...contribuente, codiceRegioneF24: e.target.value })}
+                placeholder="es. 06 (Emilia-Romagna)"
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+            <div className="space-y-1 lg:col-span-2">
+              <Label className="text-xs font-semibold">
+                IBAN Addebito (obbligatorio se saldo &gt; 0 — intestato allo stesso C.F.)
+              </Label>
+              <Input
+                value={contribuente.iban}
+                onChange={(e) => setContribuente({ ...contribuente, iban: e.target.value.toUpperCase().replace(/\s+/g, '') })}
+                placeholder="IT00X0000000000000000000000"
+                maxLength={27}
+                className="h-8 font-mono text-xs"
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold">Data Scadenza / Addebito *</Label>
-            <Input type="date" value={contribuente.dataVersamento} onChange={(e) => setContribuente({ ...contribuente, dataVersamento: e.target.value })} className="h-8 text-xs" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold">Comune &amp; Prov. (Catastale)</Label>
-            <Input value={`${contribuente.comune}${contribuente.provincia ? ` (${contribuente.provincia})` : ''}${contribuente.codiceCatastale ? ` — ${contribuente.codiceCatastale}` : ''}`} readOnly className="h-8 text-xs bg-slate-50" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold">Cod. Regione F24</Label>
-            <Input value={contribuente.codiceRegioneF24} onChange={(e) => setContribuente({ ...contribuente, codiceRegioneF24: e.target.value })} placeholder="es. 06 (Emilia-Romagna)" className="h-8 font-mono text-xs" />
-          </div>
-          <div className="space-y-1 lg:col-span-2">
-            <Label className="text-xs font-semibold">IBAN Conto Corrente di Addebito (stesso C.F. del contribuente)</Label>
-            <Input value={contribuente.iban} onChange={(e) => setContribuente({ ...contribuente, iban: e.target.value.toUpperCase() })} placeholder="IT..." className="h-8 font-mono text-xs" />
+
+          {/* Barra codici previdenziali/assicurativi agganciati da Anagrafica */}
+          <div className="p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-indigo-950">
+              <span className="font-bold">Automatismo Anagrafica:</span>
+              <Badge variant="outline" className="bg-white font-mono text-[11px]">
+                Sede INPS: {contribuente.codiceSedeInps ? `${contribuente.codiceSedeInps}${contribuente.sedeInpsDescrizione ? ` (${contribuente.sedeInpsDescrizione})` : ''}` : 'Non impostata'}
+              </Badge>
+              <Badge variant="outline" className="bg-white font-mono text-[11px]">
+                Matricola INPS: {contribuente.matricolaInps || 'Non impostata'}
+              </Badge>
+              <Badge variant="outline" className="bg-white font-mono text-[11px]">
+                INAIL: {contribuente.codiceSedeInail || contribuente.codiceDittaInail ? `${contribuente.codiceSedeInail || '—'} / ${contribuente.codiceDittaInail || '—'}` : 'Non impostato'}
+              </Badge>
+            </div>
+            {aziendaId && (!contribuente.codiceSedeInps || !contribuente.matricolaInps) && (
+              <Link href={`/aziende/${aziendaId}`} className="text-[11px] font-semibold text-indigo-700 hover:underline">
+                + Completa Sede/Matricola INPS in Anagrafica →
+              </Link>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -443,9 +604,12 @@ export default function ModelloF24Page() {
           ['RIT_1001', '+ Ritenute Dipendenti (1001)'],
           ['FORF_1792', '+ Imposta Sost. Forfettario (1792)'],
           ['INPS_DM10', '+ INPS Dipendenti (DM10)'],
-          ['ADD_REG', '+ Addizionale Regionale (3801)'],
-          ['ADD_COM', '+ Addizionale Comunale (3844)'],
+          ['INPS_CXX', '+ INPS Gest. Separata (CXX)'],
+          ['INPS_AF', '+ INPS Artigiani (AF)'],
+          ['ADD_REG', '+ Add. Regionale (3801)'],
+          ['ADD_COM', '+ Add. Comunale (3844)'],
           ['IMU_3918', '+ Saldo IMU (3918)'],
+          ['INAIL_P', '+ Premio INAIL'],
         ].map(([k, lbl]) => (
           <Button key={k} type="button" variant="outline" size="sm" onClick={() => aggiungiPreset(k)} className="h-7 text-[11px] bg-white">
             {lbl}
@@ -453,26 +617,94 @@ export default function ModelloF24Page() {
         ))}
       </div>
 
-      {/* SEZIONE ERARIO */}
-      <Card className="border shadow-sm">
+      {/* SEZIONE 1: ERARIO */}
+      <Card className="border shadow-sm overflow-hidden">
         <CardHeader className="py-2.5 px-4 bg-slate-800 text-white flex flex-row items-center justify-between">
-          <CardTitle className="text-xs font-bold uppercase tracking-wider">Sezione Erario (IVA, IRPEF, Ritenute, Forfettario, IRES)</CardTitle>
-          <Button size="sm" variant="secondary" className="h-6 text-[11px]" onClick={() => setErario((p) => [...p, { id: `e-${Date.now()}`, codiceTributo: '', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' }])}>
+          <CardTitle className="text-xs font-bold uppercase tracking-wider">
+            Sezione Erario (IVA, IRPEF, Ritenute, Forfettario, IRES)
+          </CardTitle>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-7 text-[11px]"
+            onClick={() =>
+              setErario((p) => [
+                ...p,
+                { id: `e-${Date.now()}`, codiceTributo: '', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' },
+              ])
+            }
+          >
             <Plus className="h-3 w-3 mr-1" /> Rigo Erario
           </Button>
         </CardHeader>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader className="bg-slate-50"><TableRow className="text-[11px]"><TableHead>Cod. Tributo</TableHead><TableHead>Rateaz./Mese</TableHead><TableHead>Anno Rif.</TableHead><TableHead className="text-right">Debito (€)</TableHead><TableHead className="text-right">Credito (€)</TableHead><TableHead className="w-10" /></TableRow></TableHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <Table className="min-w-[680px]">
+            <TableHeader className="bg-slate-50">
+              <TableRow className="text-[11px]">
+                <TableHead className="w-32">Cod. Tributo</TableHead>
+                <TableHead className="w-32">Rateaz. / Mese</TableHead>
+                <TableHead className="w-28">Anno Rif.</TableHead>
+                <TableHead className="text-right w-40">Importo a Debito (€)</TableHead>
+                <TableHead className="text-right w-40">Importo a Credito (€)</TableHead>
+                <TableHead className="w-10" />
+              </TableRow>
+            </TableHeader>
             <TableBody>
               {erario.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell className="p-1.5"><Input value={r.codiceTributo} onChange={(e) => setErario((p) => p.map((x) => x.id === r.id ? { ...x, codiceTributo: e.target.value.toUpperCase() } : x))} placeholder="es. 6001" className="h-7 text-xs font-mono w-28" /></TableCell>
-                  <TableCell className="p-1.5"><Input value={r.rateazione} onChange={(e) => setErario((p) => p.map((x) => x.id === r.id ? { ...x, rateazione: e.target.value } : x))} placeholder="0101" className="h-7 text-xs font-mono w-24" /></TableCell>
-                  <TableCell className="p-1.5"><Input value={r.anno} onChange={(e) => setErario((p) => p.map((x) => x.id === r.id ? { ...x, anno: e.target.value } : x))} className="h-7 text-xs font-mono w-20" /></TableCell>
-                  <TableCell className="p-1.5"><Input type="number" step="0.01" value={r.debito} onChange={(e) => setErario((p) => p.map((x) => x.id === r.id ? { ...x, debito: e.target.value } : x))} placeholder="0.00" className="h-7 text-xs font-mono text-right" /></TableCell>
-                  <TableCell className="p-1.5"><Input type="number" step="0.01" value={r.credito} onChange={(e) => setErario((p) => p.map((x) => x.id === r.id ? { ...x, credito: e.target.value } : x))} placeholder="0.00" className="h-7 text-xs font-mono text-right" /></TableCell>
-                  <TableCell className="p-1.5 text-center"><button type="button" onClick={() => setErario((p) => p.filter((x) => x.id !== r.id))} className="text-gray-400 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button></TableCell>
+                  <TableCell className="p-1.5">
+                    <Input
+                      value={r.codiceTributo}
+                      onChange={(e) => setErario((p) => p.map((x) => (x.id === r.id ? { ...x, codiceTributo: e.target.value.toUpperCase() } : x)))}
+                      placeholder="es. 6001"
+                      maxLength={4}
+                      className="h-8 text-xs font-mono"
+                    />
+                  </TableCell>
+                  <TableCell className="p-1.5">
+                    <Input
+                      value={r.rateazione}
+                      onChange={(e) => setErario((p) => p.map((x) => (x.id === r.id ? { ...x, rateazione: e.target.value } : x)))}
+                      placeholder="0101"
+                      maxLength={4}
+                      className="h-8 text-xs font-mono"
+                    />
+                  </TableCell>
+                  <TableCell className="p-1.5">
+                    <Input
+                      value={r.anno}
+                      onChange={(e) => setErario((p) => p.map((x) => (x.id === r.id ? { ...x, anno: e.target.value } : x)))}
+                      maxLength={4}
+                      className="h-8 text-xs font-mono"
+                    />
+                  </TableCell>
+                  <TableCell className="p-1.5">
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={r.debito}
+                      onChange={(e) => setErario((p) => p.map((x) => (x.id === r.id ? { ...x, debito: e.target.value } : x)))}
+                      placeholder="0.00"
+                      className="h-8 text-xs font-mono text-right"
+                    />
+                  </TableCell>
+                  <TableCell className="p-1.5">
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={r.credito}
+                      onChange={(e) => setErario((p) => p.map((x) => (x.id === r.id ? { ...x, credito: e.target.value } : x)))}
+                      placeholder="0.00"
+                      className="h-8 text-xs font-mono text-right"
+                    />
+                  </TableCell>
+                  <TableCell className="p-1.5 text-center">
+                    <button type="button" onClick={() => setErario((p) => p.filter((x) => x.id !== r.id))} className="text-gray-400 hover:text-red-600 p-1">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </TableCell>
                 </TableRow>
               ))}
               <TableRow className="bg-slate-50 text-xs font-bold">
@@ -486,97 +718,483 @@ export default function ModelloF24Page() {
         </CardContent>
       </Card>
 
-      {/* SEZIONE INPS */}
-      <Card className="border shadow-sm">
+      {/* SEZIONE 2: INPS */}
+      <Card className="border shadow-sm overflow-hidden">
         <CardHeader className="py-2.5 px-4 bg-blue-900 text-white flex flex-row items-center justify-between">
-          <CardTitle className="text-xs font-bold uppercase tracking-wider">Sezione INPS (DM10, Gestione Separata CXX, Artigiani/Commercianti)</CardTitle>
-          <Button size="sm" variant="secondary" className="h-6 text-[11px]" onClick={() => setInps((p) => [...p, { id: `i-${Date.now()}`, codiceSede: '', causale: 'DM10', matricola: '', periodoDa: `${meseCorrente}/${annoCorrente}`, periodoA: `${meseCorrente}/${annoCorrente}`, debito: '', credito: '' }])}>
+          <CardTitle className="text-xs font-bold uppercase tracking-wider">
+            Sezione INPS (DM10 Dipendenti, Gestione Separata CXX, Artigiani/Commercianti)
+          </CardTitle>
+          <Button size="sm" variant="secondary" className="h-7 text-[11px]" onClick={() => aggiungiRigoInps('DM10')}>
             <Plus className="h-3 w-3 mr-1" /> Rigo INPS
           </Button>
         </CardHeader>
         {inps.length > 0 && (
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader className="bg-slate-50"><TableRow className="text-[11px]"><TableHead>Cod. Sede</TableHead><TableHead>Causale</TableHead><TableHead>Matricola INPS</TableHead><TableHead>Da (MM/AAAA)</TableHead><TableHead>A (MM/AAAA)</TableHead><TableHead className="text-right">Debito (€)</TableHead><TableHead className="text-right">Credito (€)</TableHead><TableHead className="w-10" /></TableRow></TableHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <Table className="min-w-[860px]">
+              <TableHeader className="bg-slate-50">
+                <TableRow className="text-[11px]">
+                  <TableHead className="w-28">Cod. Sede (4)</TableHead>
+                  <TableHead className="w-24">Causale</TableHead>
+                  <TableHead className="min-w-[170px]">Matricola / Codice INPS</TableHead>
+                  <TableHead className="w-28">Da (MM/AAAA)</TableHead>
+                  <TableHead className="w-28">A (MM/AAAA)</TableHead>
+                  <TableHead className="text-right w-36">Debito (€)</TableHead>
+                  <TableHead className="text-right w-36">Credito (€)</TableHead>
+                  <TableHead className="w-10" />
+                </TableRow>
+              </TableHeader>
               <TableBody>
                 {inps.map((r) => (
                   <TableRow key={r.id}>
-                    <TableCell className="p-1.5"><Input value={r.codiceSede} onChange={(e) => setInps((p) => p.map((x) => x.id === r.id ? { ...x, codiceSede: e.target.value } : x))} placeholder="6800" className="h-7 text-xs font-mono w-20" /></TableCell>
-                    <TableCell className="p-1.5"><Input value={r.causale} onChange={(e) => setInps((p) => p.map((x) => x.id === r.id ? { ...x, causale: e.target.value.toUpperCase() } : x))} className="h-7 text-xs font-mono w-20" /></TableCell>
-                    <TableCell className="p-1.5"><Input value={r.matricola} onChange={(e) => setInps((p) => p.map((x) => x.id === r.id ? { ...x, matricola: e.target.value } : x))} className="h-7 text-xs font-mono" /></TableCell>
-                    <TableCell className="p-1.5"><Input value={r.periodoDa} onChange={(e) => setInps((p) => p.map((x) => x.id === r.id ? { ...x, periodoDa: e.target.value } : x))} className="h-7 text-xs font-mono w-24" /></TableCell>
-                    <TableCell className="p-1.5"><Input value={r.periodoA} onChange={(e) => setInps((p) => p.map((x) => x.id === r.id ? { ...x, periodoA: e.target.value } : x))} className="h-7 text-xs font-mono w-24" /></TableCell>
-                    <TableCell className="p-1.5"><Input type="number" step="0.01" value={r.debito} onChange={(e) => setInps((p) => p.map((x) => x.id === r.id ? { ...x, debito: e.target.value } : x))} className="h-7 text-xs font-mono text-right" /></TableCell>
-                    <TableCell className="p-1.5"><Input type="number" step="0.01" value={r.credito} onChange={(e) => setInps((p) => p.map((x) => x.id === r.id ? { ...x, credito: e.target.value } : x))} className="h-7 text-xs font-mono text-right" /></TableCell>
-                    <TableCell className="p-1.5 text-center"><button type="button" onClick={() => setInps((p) => p.filter((x) => x.id !== r.id))} className="text-gray-400 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button></TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        list="sedi-inps-ade-list"
+                        value={r.codiceSede}
+                        onChange={(e) => setInps((p) => p.map((x) => (x.id === r.id ? { ...x, codiceSede: e.target.value.replace(/\D/g, '').slice(0, 4) } : x)))}
+                        placeholder="6800"
+                        maxLength={4}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.causale}
+                        onChange={(e) => setInps((p) => p.map((x) => (x.id === r.id ? { ...x, causale: e.target.value.toUpperCase() } : x)))}
+                        placeholder="DM10"
+                        maxLength={4}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.matricola}
+                        onChange={(e) => setInps((p) => p.map((x) => (x.id === r.id ? { ...x, matricola: e.target.value.toUpperCase() } : x)))}
+                        placeholder="es. 6801234567"
+                        maxLength={17}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.periodoDa}
+                        onChange={(e) => setInps((p) => p.map((x) => (x.id === r.id ? { ...x, periodoDa: e.target.value } : x)))}
+                        placeholder="MM/AAAA"
+                        maxLength={7}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.periodoA}
+                        onChange={(e) => setInps((p) => p.map((x) => (x.id === r.id ? { ...x, periodoA: e.target.value } : x)))}
+                        placeholder="MM/AAAA"
+                        maxLength={7}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={r.debito}
+                        onChange={(e) => setInps((p) => p.map((x) => (x.id === r.id ? { ...x, debito: e.target.value } : x)))}
+                        placeholder="0.00"
+                        className="h-8 text-xs font-mono text-right"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={r.credito}
+                        onChange={(e) => setInps((p) => p.map((x) => (x.id === r.id ? { ...x, credito: e.target.value } : x)))}
+                        placeholder="0.00"
+                        className="h-8 text-xs font-mono text-right"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5 text-center">
+                      <button type="button" onClick={() => setInps((p) => p.filter((x) => x.id !== r.id))} className="text-gray-400 hover:text-red-600 p-1">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </TableCell>
                   </TableRow>
                 ))}
+                <TableRow className="bg-blue-50/50 text-xs font-bold">
+                  <TableCell colSpan={5}>Saldo Sezione INPS (C − D): {formatEuro(totali.i.saldo)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatEuro(totali.i.deb)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatEuro(totali.i.cred)}</TableCell>
+                  <TableCell />
+                </TableRow>
               </TableBody>
             </Table>
           </CardContent>
         )}
       </Card>
 
-      {/* SEZIONE REGIONI + IMU / ENTI LOCALI + INAIL */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card className="border shadow-sm">
-          <CardHeader className="py-2.5 px-4 bg-emerald-800 text-white flex flex-row items-center justify-between">
-            <CardTitle className="text-xs font-bold uppercase tracking-wider">Sezione Regioni (IRAP / Add. Regionale)</CardTitle>
-            <Button size="sm" variant="secondary" className="h-6 text-[11px]" onClick={() => setRegioni((p) => [...p, { id: `r-${Date.now()}`, codiceRegione: contribuente.codiceRegioneF24 || '06', codiceTributo: '3801', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' }])}>
-              <Plus className="h-3 w-3 mr-1" /> Rigo Regioni
-            </Button>
-          </CardHeader>
-          {regioni.length > 0 && (
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader className="bg-slate-50"><TableRow className="text-[11px]"><TableHead>Cod. Reg</TableHead><TableHead>Tributo</TableHead><TableHead>Anno</TableHead><TableHead className="text-right">Debito</TableHead><TableHead className="text-right">Credito</TableHead><TableHead className="w-8" /></TableRow></TableHeader>
-                <TableBody>
-                  {regioni.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="p-1.5"><Input value={r.codiceRegione} onChange={(e) => setRegioni((p) => p.map((x) => x.id === r.id ? { ...x, codiceRegione: e.target.value } : x))} className="h-7 text-xs font-mono w-14" /></TableCell>
-                      <TableCell className="p-1.5"><Input value={r.codiceTributo} onChange={(e) => setRegioni((p) => p.map((x) => x.id === r.id ? { ...x, codiceTributo: e.target.value } : x))} className="h-7 text-xs font-mono w-20" /></TableCell>
-                      <TableCell className="p-1.5"><Input value={r.anno} onChange={(e) => setRegioni((p) => p.map((x) => x.id === r.id ? { ...x, anno: e.target.value } : x))} className="h-7 text-xs font-mono w-16" /></TableCell>
-                      <TableCell className="p-1.5"><Input type="number" step="0.01" value={r.debito} onChange={(e) => setRegioni((p) => p.map((x) => x.id === r.id ? { ...x, debito: e.target.value } : x))} className="h-7 text-xs font-mono text-right" /></TableCell>
-                      <TableCell className="p-1.5"><Input type="number" step="0.01" value={r.credito} onChange={(e) => setRegioni((p) => p.map((x) => x.id === r.id ? { ...x, credito: e.target.value } : x))} className="h-7 text-xs font-mono text-right" /></TableCell>
-                      <TableCell className="p-1.5"><button type="button" onClick={() => setRegioni((p) => p.filter((x) => x.id !== r.id))} className="text-gray-400 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          )}
-        </Card>
+      {/* SEZIONE 3: REGIONI (Full-width, mai più tagliata) */}
+      <Card className="border shadow-sm overflow-hidden">
+        <CardHeader className="py-2.5 px-4 bg-emerald-800 text-white flex flex-row items-center justify-between">
+          <CardTitle className="text-xs font-bold uppercase tracking-wider">
+            Sezione Regioni (IRAP, Addizionale Regionale IRPEF)
+          </CardTitle>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-7 text-[11px]"
+            onClick={() =>
+              setRegioni((p) => [
+                ...p,
+                {
+                  id: `r-${Date.now()}`,
+                  codiceRegione: contribuente.codiceRegioneF24 || '06',
+                  codiceTributo: '3801',
+                  rateazione: '0101',
+                  anno: annoCorrente,
+                  debito: '',
+                  credito: '',
+                },
+              ])
+            }
+          >
+            <Plus className="h-3 w-3 mr-1" /> Rigo Regioni
+          </Button>
+        </CardHeader>
+        {regioni.length > 0 && (
+          <CardContent className="p-0 overflow-x-auto">
+            <Table className="min-w-[700px]">
+              <TableHeader className="bg-slate-50">
+                <TableRow className="text-[11px]">
+                  <TableHead className="w-28">Cod. Regione</TableHead>
+                  <TableHead className="w-32">Cod. Tributo</TableHead>
+                  <TableHead className="w-32">Rateaz. / Mese</TableHead>
+                  <TableHead className="w-28">Anno Rif.</TableHead>
+                  <TableHead className="text-right w-40">Debito (€)</TableHead>
+                  <TableHead className="text-right w-40">Credito (€)</TableHead>
+                  <TableHead className="w-10" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {regioni.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.codiceRegione}
+                        onChange={(e) => setRegioni((p) => p.map((x) => (x.id === r.id ? { ...x, codiceRegione: e.target.value } : x)))}
+                        maxLength={2}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.codiceTributo}
+                        onChange={(e) => setRegioni((p) => p.map((x) => (x.id === r.id ? { ...x, codiceTributo: e.target.value.toUpperCase() } : x)))}
+                        maxLength={4}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.rateazione}
+                        onChange={(e) => setRegioni((p) => p.map((x) => (x.id === r.id ? { ...x, rateazione: e.target.value } : x)))}
+                        maxLength={4}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.anno}
+                        onChange={(e) => setRegioni((p) => p.map((x) => (x.id === r.id ? { ...x, anno: e.target.value } : x)))}
+                        maxLength={4}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={r.debito}
+                        onChange={(e) => setRegioni((p) => p.map((x) => (x.id === r.id ? { ...x, debito: e.target.value } : x)))}
+                        placeholder="0.00"
+                        className="h-8 text-xs font-mono text-right"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={r.credito}
+                        onChange={(e) => setRegioni((p) => p.map((x) => (x.id === r.id ? { ...x, credito: e.target.value } : x)))}
+                        placeholder="0.00"
+                        className="h-8 text-xs font-mono text-right"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5 text-center">
+                      <button type="button" onClick={() => setRegioni((p) => p.filter((x) => x.id !== r.id))} className="text-gray-400 hover:text-red-600 p-1">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                <TableRow className="bg-emerald-50/50 text-xs font-bold">
+                  <TableCell colSpan={4}>Saldo Sezione Regioni (E − F): {formatEuro(totali.reg.saldo)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatEuro(totali.reg.deb)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatEuro(totali.reg.cred)}</TableCell>
+                  <TableCell />
+                </TableRow>
+              </TableBody>
+            </Table>
+          </CardContent>
+        )}
+      </Card>
 
-        <Card className="border shadow-sm">
-          <CardHeader className="py-2.5 px-4 bg-amber-800 text-white flex flex-row items-center justify-between">
-            <CardTitle className="text-xs font-bold uppercase tracking-wider">Sezione IMU &amp; Tributi Locali (Add. Comunale)</CardTitle>
-            <Button size="sm" variant="secondary" className="h-6 text-[11px]" onClick={() => setImu((p) => [...p, { id: `m-${Date.now()}`, codiceEnte: contribuente.codiceCatastale || 'H223', codiceTributo: '3918', ravv: false, acc: false, saldo: true, numImmobili: '1', anno: annoCorrente, debito: '', credito: '' }])}>
-              <Plus className="h-3 w-3 mr-1" /> Rigo IMU/Locali
-            </Button>
-          </CardHeader>
-          {imu.length > 0 && (
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader className="bg-slate-50"><TableRow className="text-[11px]"><TableHead>Cod. Ente</TableHead><TableHead>Tributo</TableHead><TableHead>Anno</TableHead><TableHead className="text-right">Debito</TableHead><TableHead className="text-right">Credito</TableHead><TableHead className="w-8" /></TableRow></TableHeader>
-                <TableBody>
-                  {imu.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="p-1.5"><Input value={r.codiceEnte} onChange={(e) => setImu((p) => p.map((x) => x.id === r.id ? { ...x, codiceEnte: e.target.value.toUpperCase() } : x))} className="h-7 text-xs font-mono w-16" /></TableCell>
-                      <TableCell className="p-1.5"><Input value={r.codiceTributo} onChange={(e) => setImu((p) => p.map((x) => x.id === r.id ? { ...x, codiceTributo: e.target.value } : x))} className="h-7 text-xs font-mono w-20" /></TableCell>
-                      <TableCell className="p-1.5"><Input value={r.anno} onChange={(e) => setImu((p) => p.map((x) => x.id === r.id ? { ...x, anno: e.target.value } : x))} className="h-7 text-xs font-mono w-16" /></TableCell>
-                      <TableCell className="p-1.5"><Input type="number" step="0.01" value={r.debito} onChange={(e) => setImu((p) => p.map((x) => x.id === r.id ? { ...x, debito: e.target.value } : x))} className="h-7 text-xs font-mono text-right" /></TableCell>
-                      <TableCell className="p-1.5"><Input type="number" step="0.01" value={r.credito} onChange={(e) => setImu((p) => p.map((x) => x.id === r.id ? { ...x, credito: e.target.value } : x))} className="h-7 text-xs font-mono text-right" /></TableCell>
-                      <TableCell className="p-1.5"><button type="button" onClick={() => setImu((p) => p.filter((x) => x.id !== r.id))} className="text-gray-400 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          )}
-        </Card>
-      </div>
+      {/* SEZIONE 4: IMU & TRIBUTI LOCALI (Full-width con Ravv/Acc/Saldo/N.Imm) */}
+      <Card className="border shadow-sm overflow-hidden">
+        <CardHeader className="py-2.5 px-4 bg-amber-800 text-white flex flex-row items-center justify-between">
+          <CardTitle className="text-xs font-bold uppercase tracking-wider">
+            Sezione IMU &amp; Altri Tributi Locali (Addizionale Comunale, IMU, TARI)
+          </CardTitle>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-7 text-[11px]"
+            onClick={() =>
+              setImu((p) => [
+                ...p,
+                {
+                  id: `m-${Date.now()}`,
+                  codiceEnte: contribuente.codiceCatastale || '',
+                  codiceTributo: '3918',
+                  ravv: false,
+                  acc: false,
+                  saldo: true,
+                  numImmobili: '1',
+                  anno: annoCorrente,
+                  debito: '',
+                  credito: '',
+                },
+              ])
+            }
+          >
+            <Plus className="h-3 w-3 mr-1" /> Rigo IMU / Locali
+          </Button>
+        </CardHeader>
+        {imu.length > 0 && (
+          <CardContent className="p-0 overflow-x-auto">
+            <Table className="min-w-[820px]">
+              <TableHeader className="bg-slate-50">
+                <TableRow className="text-[11px]">
+                  <TableHead className="w-28">Cod. Ente</TableHead>
+                  <TableHead className="w-28">Cod. Tributo</TableHead>
+                  <TableHead className="w-40">Opzioni (R / A / S)</TableHead>
+                  <TableHead className="w-20">N. Imm.</TableHead>
+                  <TableHead className="w-24">Anno</TableHead>
+                  <TableHead className="text-right w-36">Debito (€)</TableHead>
+                  <TableHead className="text-right w-36">Credito (€)</TableHead>
+                  <TableHead className="w-10" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {imu.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.codiceEnte}
+                        onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, codiceEnte: e.target.value.toUpperCase() } : x)))}
+                        placeholder="es. H223"
+                        maxLength={4}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.codiceTributo}
+                        onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, codiceTributo: e.target.value.toUpperCase() } : x)))}
+                        maxLength={4}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <label className="flex items-center gap-1 cursor-pointer">
+                          <input type="checkbox" checked={r.ravv} onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, ravv: e.target.checked } : x)))} />
+                          Ravv
+                        </label>
+                        <label className="flex items-center gap-1 cursor-pointer">
+                          <input type="checkbox" checked={r.acc} onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, acc: e.target.checked } : x)))} />
+                          Acc
+                        </label>
+                        <label className="flex items-center gap-1 cursor-pointer">
+                          <input type="checkbox" checked={r.saldo} onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, saldo: e.target.checked } : x)))} />
+                          Sal
+                        </label>
+                      </div>
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.numImmobili}
+                        onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, numImmobili: e.target.value.replace(/\D/g, '') } : x)))}
+                        maxLength={3}
+                        className="h-8 text-xs font-mono text-center"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.anno}
+                        onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, anno: e.target.value } : x)))}
+                        maxLength={4}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={r.debito}
+                        onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, debito: e.target.value } : x)))}
+                        placeholder="0.00"
+                        className="h-8 text-xs font-mono text-right"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={r.credito}
+                        onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, credito: e.target.value } : x)))}
+                        placeholder="0.00"
+                        className="h-8 text-xs font-mono text-right"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5 text-center">
+                      <button type="button" onClick={() => setImu((p) => p.filter((x) => x.id !== r.id))} className="text-gray-400 hover:text-red-600 p-1">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                <TableRow className="bg-amber-50/50 text-xs font-bold">
+                  <TableCell colSpan={5}>Saldo Sezione IMU &amp; Locali (G − H): {formatEuro(totali.im.saldo)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatEuro(totali.im.deb)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatEuro(totali.im.cred)}</TableCell>
+                  <TableCell />
+                </TableRow>
+              </TableBody>
+            </Table>
+          </CardContent>
+        )}
+      </Card>
 
-      {/* SALDO FINALE F24 + SHA-256 */}
+      {/* SEZIONE 5: INAIL / ALTRI ENTI PREVIDENZIALI (ora visibile e collegata ad Anagrafica!) */}
+      <Card className="border shadow-sm overflow-hidden">
+        <CardHeader className="py-2.5 px-4 bg-purple-900 text-white flex flex-row items-center justify-between">
+          <CardTitle className="text-xs font-bold uppercase tracking-wider">
+            Sezione Altri Enti Previdenziali e Assicurativi (INAIL)
+          </CardTitle>
+          <Button size="sm" variant="secondary" className="h-7 text-[11px]" onClick={aggiungiRigoInail}>
+            <Plus className="h-3 w-3 mr-1" /> Rigo INAIL
+          </Button>
+        </CardHeader>
+        {inail.length > 0 && (
+          <CardContent className="p-0 overflow-x-auto">
+            <Table className="min-w-[760px]">
+              <TableHeader className="bg-slate-50">
+                <TableRow className="text-[11px]">
+                  <TableHead className="w-32">Cod. Sede (5)</TableHead>
+                  <TableHead className="w-40">Cod. Ditta / Posizione</TableHead>
+                  <TableHead className="w-32">N. Riferimento</TableHead>
+                  <TableHead className="w-24">Causale</TableHead>
+                  <TableHead className="text-right w-36">Debito (€)</TableHead>
+                  <TableHead className="text-right w-36">Credito (€)</TableHead>
+                  <TableHead className="w-10" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {inail.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.codiceSede}
+                        onChange={(e) => setInail((p) => p.map((x) => (x.id === r.id ? { ...x, codiceSede: e.target.value.replace(/\D/g, '').slice(0, 5) } : x)))}
+                        placeholder="12345"
+                        maxLength={5}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.posizione}
+                        onChange={(e) => setInail((p) => p.map((x) => (x.id === r.id ? { ...x, posizione: e.target.value.replace(/\D/g, '').slice(0, 9) } : x)))}
+                        placeholder="12345678"
+                        maxLength={9}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.numeroRif}
+                        onChange={(e) => setInail((p) => p.map((x) => (x.id === r.id ? { ...x, numeroRif: e.target.value.slice(0, 6) } : x)))}
+                        placeholder="902026"
+                        maxLength={6}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        value={r.causale}
+                        onChange={(e) => setInail((p) => p.map((x) => (x.id === r.id ? { ...x, causale: e.target.value.toUpperCase().slice(0, 2) } : x)))}
+                        placeholder="P"
+                        maxLength={2}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={r.debito}
+                        onChange={(e) => setInail((p) => p.map((x) => (x.id === r.id ? { ...x, debito: e.target.value } : x)))}
+                        placeholder="0.00"
+                        className="h-8 text-xs font-mono text-right"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={r.credito}
+                        onChange={(e) => setInail((p) => p.map((x) => (x.id === r.id ? { ...x, credito: e.target.value } : x)))}
+                        placeholder="0.00"
+                        className="h-8 text-xs font-mono text-right"
+                      />
+                    </TableCell>
+                    <TableCell className="p-1.5 text-center">
+                      <button type="button" onClick={() => setInail((p) => p.filter((x) => x.id !== r.id))} className="text-gray-400 hover:text-red-600 p-1">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                <TableRow className="bg-purple-50/50 text-xs font-bold">
+                  <TableCell colSpan={4}>Saldo Sezione INAIL (I − L): {formatEuro(totali.ina.saldo)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatEuro(totali.ina.deb)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatEuro(totali.ina.cred)}</TableCell>
+                  <TableCell />
+                </TableRow>
+              </TableBody>
+            </Table>
+          </CardContent>
+        )}
+      </Card>
+
+      {/* SALDO FINALE F24 + ESITO EXPORT 1.900 CARATTERI */}
       <Card className={`border-2 ${totali.saldoFinale < 0 ? 'border-red-400 bg-red-50' : 'border-blue-300 bg-blue-50/40'}`}>
         <CardContent className="p-4 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
@@ -591,9 +1209,18 @@ export default function ModelloF24Page() {
             <div className="text-xs text-slate-600">
               Totale Debiti: <strong>{formatEuro(totali.totDebiti)}</strong> • Totale Crediti Compensati: <strong>{formatEuro(totali.totCrediti)}</strong>
             </div>
-            {ultimoHashSha256 && (
-              <div className="text-[10px] font-mono text-slate-500">
-                SHA-256 ultimo file .f24 esportato: {ultimoHashSha256}
+            {ultimoExportInfo && (
+              <div className="mt-2 p-2 rounded bg-white border border-emerald-200 text-[11px] text-emerald-900 space-y-0.5">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                  Ultimo file esportato: <span className="font-mono">{ultimoExportInfo.nomeFile}</span> — {ultimoExportInfo.numeroRecord} record × 1.900 byte ={' '}
+                  {ultimoExportInfo.dimensioneByte.toLocaleString('it-IT')} byte (multiplo 1.900 ✓)
+                </div>
+                {ultimoExportInfo.sha256 && (
+                  <div className="text-[10px] font-mono text-slate-500 break-all">
+                    SHA-256: {ultimoExportInfo.sha256}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -602,6 +1229,25 @@ export default function ModelloF24Page() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Guida rapida invio Desktop Telematico (Entratel / Fisconline) */}
+      <div className="p-3.5 rounded-lg border bg-slate-50 text-xs text-slate-700 space-y-1.5">
+        <div className="font-bold text-slate-900 flex items-center gap-1.5">
+          <Info className="h-4 w-4 text-blue-600" />
+          Procedura invio telematico con Desktop Telematico (Entratel / FileInternet)
+        </div>
+        <ol className="list-decimal pl-5 space-y-0.5 text-[11px]">
+          <li>
+            <strong>Controlla:</strong> in Desktop Telematico → <em>Entratel / FileInternet → Documenti → Controlla</em>, seleziona il file <code className="font-mono">.f24</code> esportato (genera <code className="font-mono">.dcm</code> + <code className="font-mono">.dgn</code>).
+          </li>
+          <li>
+            <strong>Autentica:</strong> <em>Documenti → Autentica</em> sul file <code className="font-mono">.dcm</code> con il PIN dell&apos;ambiente di sicurezza (genera il file firmato <code className="font-mono">.ccf</code> o <code className="font-mono">.inv</code>).
+          </li>
+          <li>
+            <strong>Invia e Ricevute:</strong> trasmetti il file firmato sul portale AdE e scarica <em>Ricevuta di presentazione</em> + <em>Quietanza di addebito</em>.
+          </li>
+        </ol>
+      </div>
     </div>
   )
 }

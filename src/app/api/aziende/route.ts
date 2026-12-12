@@ -52,6 +52,12 @@ const nuovaAziendaSchema = z.object({
   regimeContabile: z.string().optional().nullable(),
   gruppoAmmortamenti: z.string().optional().nullable(),
   registriIva: z.any().optional().nullable(),
+  codiceSedeInps: z.string().optional().nullable(),
+  sedeInpsDescrizione: z.string().optional().nullable(),
+  matricolaInps: z.string().optional().nullable(),
+  codiceSedeInail: z.string().optional().nullable(),
+  codiceDittaInail: z.string().optional().nullable(),
+  numeroRiferimentoInail: z.string().optional().nullable(),
 })
 
 export async function GET(request: Request) {
@@ -65,6 +71,7 @@ export async function GET(request: Request) {
   const perPagina = parseInt(searchParams.get('perPagina') || '25')
 
   try {
+    await assureDbSchemaAligned()
     const where = {
       ...(cerca && {
         OR: [

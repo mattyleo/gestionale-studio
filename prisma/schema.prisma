@@ -202,6 +202,14 @@ model Company {
   gruppoAmmortamenti    String?           // Gruppo ministeriale coefficienti ammortamento
   registriIva           Json?             // Configurazione registri IVA attivi (Vendite, Corrispettivi, Acquisti, Reverse Charge)
 
+  // ── Codici Previdenziali e Assicurativi (INPS / INAIL per F24 automatico) ──
+  codiceSedeInps        String?           // 4 cifre da Tabella ufficiale AdE (es. "6800")
+  sedeInpsDescrizione   String?           // Dizione sede INPS (es. "Reggio Emilia")
+  matricolaInps         String?           // Matricola INPS aziendale / codice INPS (es. 10-17 caratteri)
+  codiceSedeInail       String?           // 5 cifre codice sede INAIL
+  codiceDittaInail      String?           // 8-9 cifre codice ditta / posizione assicurativa INAIL
+  numeroRiferimentoInail String?          // 6 cifre numero di riferimento INAIL (opzionale)
+
   // ── Settore di attività per lo studio (CAF, Contabilità, Paghe) ──
   settoreAttivita       String?           @default("CONTABILITA") // "CONTABILITA" | "PAGHE" | "CAF" | "MISTO"
 

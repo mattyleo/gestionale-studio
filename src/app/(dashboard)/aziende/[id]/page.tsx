@@ -9,6 +9,7 @@ import { AntiriciclaggioDettaglioModal } from '@/components/antiriciclaggio/Anti
 import { AziendaContabilitaTab } from '@/components/contabilita/AziendaContabilitaTab'
 import { AziendaPagheTab } from '@/components/paghe/AziendaPagheTab'
 import { analizzaFiscaleCliente, LISTA_ATECO_COMUNI } from '@/lib/fiscal-intelligence'
+import sediInpsData from '@/data/sedi-inps.json'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -195,7 +196,15 @@ export default function AziendaDettaglioPage() {
     regimeContabile: 'SEMPLIFICATO',
     gruppoAmmortamenti: '',
     registriIva: { vendite: true, acquisti: true, corrispettivi: false, reverseCharge: false } as Record<string, boolean>,
+    // Codici Previdenziali & Assicurativi (INPS / INAIL per automatismo F24)
+    codiceSedeInps: '',
+    sedeInpsDescrizione: '',
+    matricolaInps: '',
+    codiceSedeInail: '',
+    codiceDittaInail: '',
+    numeroRiferimentoInail: '',
   })
+  const [mostraSediInps, setMostraSediInps] = React.useState(false)
 
   const caricaTutto = React.useCallback(async () => {
     if (!aziendaId) return
@@ -277,6 +286,12 @@ export default function AziendaDettaglioPage() {
         registriIva: (typeof datiAz.registriIva === 'object' && datiAz.registriIva !== null)
           ? datiAz.registriIva
           : { vendite: true, acquisti: true, corrispettivi: false, reverseCharge: false },
+        codiceSedeInps: datiAz.codiceSedeInps || '',
+        sedeInpsDescrizione: datiAz.sedeInpsDescrizione || '',
+        matricolaInps: datiAz.matricolaInps || '',
+        codiceSedeInail: datiAz.codiceSedeInail || '',
+        codiceDittaInail: datiAz.codiceDittaInail || '',
+        numeroRiferimentoInail: datiAz.numeroRiferimentoInail || '',
       })
       setStoricoResidenze(Array.isArray(datiAz.storicoResidenze) ? datiAz.storicoResidenze : [])
     } catch (e: any) {
@@ -1006,6 +1021,128 @@ export default function AziendaDettaglioPage() {
                     value={form.ibanRiferimento}
                     onChange={(e) => setForm({ ...form, ibanRiferimento: e.target.value.toUpperCase().replace(/\s/g, '') })}
                   />
+                </div>
+              </div>
+
+              {/* Codici Previdenziali e Assicurativi (INPS / INAIL — Automazione F24) */}
+              <div className="mt-5 p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-bold text-indigo-950 text-sm flex items-center gap-1.5">
+                      🏛️ Codici INPS &amp; INAIL (Automazione Modello F24)
+                    </h4>
+                    <p className="text-[11px] text-indigo-900/75">
+                      I codici salvati qui vengono pre-compilati automaticamente nelle sezioni INPS e INAIL del Modello F24.
+                    </p>
+                  </div>
+                  {form.codiceSedeInps && form.matricolaInps && (
+                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px]">
+                      ✓ F24 INPS pronto ({form.codiceSedeInps} • {form.matricolaInps})
+                    </Badge>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  {/* Codice Sede INPS con ricerca Tabella ufficiale AdE */}
+                  <div className="space-y-1.5 lg:col-span-2 relative">
+                    <Label htmlFor="codiceSedeInps" className="text-xs font-semibold text-indigo-950">
+                      Codice Sede INPS (Tabella AdE — 4 cifre)
+                    </Label>
+                    <Input
+                      id="codiceSedeInps"
+                      placeholder="Cerca codice (es. 6800) o città (es. Reggio Emilia)..."
+                      value={form.codiceSedeInps ? `${form.codiceSedeInps}${form.sedeInpsDescrizione ? ` — ${form.sedeInpsDescrizione}` : ''}` : form.sedeInpsDescrizione}
+                      onFocus={() => setMostraSediInps(true)}
+                      onBlur={() => setTimeout(() => setMostraSediInps(false), 180)}
+                      onChange={(e) => {
+                        const raw = e.target.value
+                        const digits = raw.replace(/\D/g, '')
+                        if (digits.length === 4 && raw.trim() === digits) {
+                          const match = (sediInpsData as Array<{ codice: string; sede: string }>).find((s) => s.codice === digits)
+                          setForm({ ...form, codiceSedeInps: digits, sedeInpsDescrizione: match?.sede || '' })
+                        } else {
+                          setForm({ ...form, codiceSedeInps: '', sedeInpsDescrizione: raw })
+                        }
+                        setMostraSediInps(true)
+                      }}
+                      className="bg-white font-mono text-xs"
+                    />
+                    {mostraSediInps && (
+                      <div className="absolute z-40 mt-1 w-full max-h-52 overflow-y-auto rounded-md border bg-white shadow-lg text-xs">
+                        {(sediInpsData as Array<{ codice: string; sede: string; artigianiCommercianti: boolean; altriContributi: boolean }>)
+                          .filter((s) => {
+                            const q = (form.codiceSedeInps || form.sedeInpsDescrizione || '').toLowerCase().trim()
+                            if (!q) return true
+                            return s.codice.includes(q) || s.sede.toLowerCase().includes(q)
+                          })
+                          .slice(0, 25)
+                          .map((s, idx) => (
+                            <button
+                              key={`${s.codice}-${s.sede}-${idx}`}
+                              type="button"
+                              onMouseDown={(ev) => {
+                                ev.preventDefault()
+                                setForm({ ...form, codiceSedeInps: s.codice, sedeInpsDescrizione: s.sede })
+                                setMostraSediInps(false)
+                              }}
+                              className="w-full px-3 py-1.5 text-left hover:bg-indigo-50 flex items-center justify-between gap-2 border-b last:border-b-0"
+                            >
+                              <span>
+                                <strong className="font-mono text-indigo-800">{s.codice}</strong> — {s.sede}
+                              </span>
+                              <span className="text-[10px] text-gray-500">
+                                {s.altriContributi ? 'Tutti i contributi' : s.artigianiCommercianti ? 'Art./Comm.' : 'Solo Visite'}
+                              </span>
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Matricola INPS */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="matricolaInps" className="text-xs font-semibold text-indigo-950">
+                      Matricola INPS
+                    </Label>
+                    <Input
+                      id="matricolaInps"
+                      maxLength={17}
+                      placeholder="es. 6801234567"
+                      value={form.matricolaInps}
+                      onChange={(e) => setForm({ ...form, matricolaInps: e.target.value.toUpperCase().replace(/\s/g, '') })}
+                      className="bg-white font-mono text-xs"
+                    />
+                  </div>
+
+                  {/* Codice Sede INAIL */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="codiceSedeInail" className="text-xs font-semibold text-indigo-950">
+                      Cod. Sede INAIL (5 cifre)
+                    </Label>
+                    <Input
+                      id="codiceSedeInail"
+                      maxLength={5}
+                      placeholder="es. 12345"
+                      value={form.codiceSedeInail}
+                      onChange={(e) => setForm({ ...form, codiceSedeInail: e.target.value.replace(/\D/g, '').slice(0, 5) })}
+                      className="bg-white font-mono text-xs"
+                    />
+                  </div>
+
+                  {/* Codice Ditta INAIL */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="codiceDittaInail" className="text-xs font-semibold text-indigo-950">
+                      Cod. Ditta / Pos. INAIL
+                    </Label>
+                    <Input
+                      id="codiceDittaInail"
+                      maxLength={9}
+                      placeholder="es. 12345678"
+                      value={form.codiceDittaInail}
+                      onChange={(e) => setForm({ ...form, codiceDittaInail: e.target.value.replace(/\D/g, '').slice(0, 9) })}
+                      className="bg-white font-mono text-xs"
+                    />
+                  </div>
                 </div>
               </div>
 
