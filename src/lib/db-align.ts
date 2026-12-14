@@ -361,6 +361,40 @@ export async function assureDbSchemaAligned() {
     await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "codiceDittaInail" TEXT`)
     await executeSingleStatement(`ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "numeroRiferimentoInail" TEXT`)
 
+    // 15. Tabella f24_deleghe (Archivio persistente Modelli F24 salvati)
+    await executeSingleStatement(`
+      CREATE TABLE IF NOT EXISTS "f24_deleghe" (
+        "id" TEXT PRIMARY KEY,
+        "companyId" TEXT,
+        "titolo" TEXT,
+        "periodoMese" INTEGER,
+        "periodoAnno" INTEGER,
+        "dataVersamento" DATE NOT NULL,
+        "codiceFiscale" TEXT NOT NULL,
+        "denominazione" TEXT NOT NULL,
+        "iban" TEXT,
+        "stato" TEXT NOT NULL DEFAULT 'BOZZA',
+        "totaleDebiti" DECIMAL(12, 2) NOT NULL DEFAULT 0,
+        "totaleCrediti" DECIMAL(12, 2) NOT NULL DEFAULT 0,
+        "saldoFinale" DECIMAL(12, 2) NOT NULL DEFAULT 0,
+        "datiContribuente" JSONB NOT NULL DEFAULT '{}'::jsonb,
+        "sezioneErario" JSONB NOT NULL DEFAULT '[]'::jsonb,
+        "sezioneInps" JSONB NOT NULL DEFAULT '[]'::jsonb,
+        "sezioneRegioni" JSONB NOT NULL DEFAULT '[]'::jsonb,
+        "sezioneImu" JSONB NOT NULL DEFAULT '[]'::jsonb,
+        "sezioneInail" JSONB NOT NULL DEFAULT '[]'::jsonb,
+        "ultimoHashSha256" TEXT,
+        "contabilizzata" BOOLEAN NOT NULL DEFAULT false,
+        "note" TEXT,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "f24_deleghe_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE SET NULL ON UPDATE CASCADE
+      )
+    `)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "f24_deleghe_companyId_idx" ON "f24_deleghe"("companyId")`)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "f24_deleghe_dataVersamento_idx" ON "f24_deleghe"("dataVersamento")`)
+    await executeSingleStatement(`CREATE INDEX IF NOT EXISTS "f24_deleghe_stato_idx" ON "f24_deleghe"("stato")`)
+
     isAligned = true
   } catch (err: any) {
     console.warn('Avviso allineamento schema runtime saltato o già presente:', err?.message)

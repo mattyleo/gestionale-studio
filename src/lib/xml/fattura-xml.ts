@@ -112,6 +112,37 @@ function getIdFiscaleCliente(cliente: DatiCliente): { idPaese: string; idCodice:
 }
 
 /**
+ * Normalizza il codice Natura IVA secondo lo schema FatturaPA v1.2.2 (rifiuta codici obsoleti come N2/N3/N6).
+ * Riconosce automaticamente righe Art. 15 (N1) anche se non impostate esplicitamente.
+ */
+function normalizzaNaturaIva(naturaRaw?: string | null, descrizione = ''): string {
+  const desc = (descrizione || '').toLowerCase()
+  const isArt15Desc =
+    desc.includes('art. 15') ||
+    desc.includes('art.15') ||
+    desc.includes('articolo 15') ||
+    desc.includes('spese vive') ||
+    desc.includes('spese anticipate') ||
+    desc.includes('sanzione')
+
+  const raw = (naturaRaw || '').trim().toUpperCase()
+  if (isArt15Desc && (!raw || raw === 'N2' || raw === 'N2.2')) return 'N1'
+
+  const valid = new Set([
+    'N1', 'N2.1', 'N2.2',
+    'N3.1', 'N3.2', 'N3.3', 'N3.4', 'N3.5', 'N3.6',
+    'N4', 'N5',
+    'N6.1', 'N6.2', 'N6.3', 'N6.4', 'N6.5', 'N6.6', 'N6.7', 'N6.8', 'N6.9',
+    'N7',
+  ])
+  if (valid.has(raw)) return raw
+  if (raw === 'N2') return 'N2.2'
+  if (raw === 'N3') return 'N3.1'
+  if (raw === 'N6') return 'N6.9'
+  return 'N2.2'
+}
+
+/**
  * Genera l'XML FatturaPA v1.2 conforme allo schema ufficiale
  * Restituisce la stringa XML completa
  */
@@ -299,7 +330,7 @@ export function generaFatturaXML(dati: DatiFattura): string {
 
   for (let i = 0; i < righeFinali.length; i++) {
     const riga = righeFinali[i]
-    const aliqNum = parseFloat(riga.aliquotaIva || '0')
+    const aliqNum = parseFloat(String(riga.aliquotaIva || '0').replace(',', '.'))
     const hasIva = !isNaN(aliqNum) && aliqNum > 0
     const dettaglio = datiBeni.ele('DettaglioLinee')
     dettaglio.ele('NumeroLinea').txt(String(i + 1))
@@ -309,24 +340,24 @@ export function generaFatturaXML(dati: DatiFattura): string {
     dettaglio.ele('PrezzoUnitario').txt(formatImporto(riga.prezzoUnitario))
     dettaglio.ele('PrezzoTotale').txt(formatImporto(riga.importo))
     dettaglio.ele('AliquotaIVA').txt(formatImporto(hasIva ? aliqNum : 0))
-    // Schema FatturaPA + Aruba: <Natura> va emesso SOLO quando AliquotaIVA == 0.00
+    // Schema FatturaPA v1.2.2 + Aruba: <Natura> va emesso SOLO quando AliquotaIVA == 0.00, con codice esatto (N1, N2.2, ecc.)
     if (!hasIva) {
-      dettaglio.ele('Natura').txt(riga.naturaIva || 'N2.2')
+      dettaglio.ele('Natura').txt(normalizzaNaturaIva(riga.naturaIva, riga.descrizione))
     }
   }
 
-  // DatiRiepilogo IVA — raggruppamento conforme a FatturaPA v1.2 e importazione Aruba
+  // DatiRiepilogo IVA — raggruppamento conforme a FatturaPA v1.2.2 e importazione Aruba
   // 1. Righe imponibili (AliquotaIVA > 0): con Imposta calcolata ed EsigibilitaIVA = 'I' (senza Natura)
   const gruppiConIva = new Map<string, number>()
   const gruppiSenzaIva = new Map<string, number>()
 
   for (const r of righeFinali) {
-    const aliqNum = parseFloat(r.aliquotaIva || '0')
+    const aliqNum = parseFloat(String(r.aliquotaIva || '0').replace(',', '.'))
     if (!isNaN(aliqNum) && aliqNum > 0) {
       const key = aliqNum.toFixed(2)
       gruppiConIva.set(key, (gruppiConIva.get(key) || 0) + Number(r.importo))
     } else {
-      const nat = (r.naturaIva || 'N2.2').trim()
+      const nat = normalizzaNaturaIva(r.naturaIva, r.descrizione)
       gruppiSenzaIva.set(nat, (gruppiSenzaIva.get(nat) || 0) + Number(r.importo))
     }
   }

@@ -259,6 +259,7 @@ model Company {
   employees        CompanyEmployee[]
   counterparties   CompanyCounterparty[]
   importedXmlInvoices CompanyImportedXmlInvoice[]
+  f24Deleghe       F24Delega[]
 
   @@index([ragioneSociale])
   @@index([codiceFiscale])
@@ -1010,4 +1011,42 @@ model CompanyImportedXmlInvoice {
   @@index([companyId, direzione])
   @@index([stato])
   @@map("company_imported_xml_invoices")
+}
+
+// ─────────────────────────────────────────────
+// ARCHIVIO DELEGHE MODELLO F24 SALVATE
+// ─────────────────────────────────────────────
+
+model F24Delega {
+  id                  String   @id @default(cuid())
+  companyId           String?
+  titolo              String?  // es. "F24 Novembre 2026 - Ritenute + INPS"
+  periodoMese         Int?     // 1..12 (mese di riferimento)
+  periodoAnno         Int?     // es. 2026
+  dataVersamento      DateTime @db.Date
+  codiceFiscale       String
+  denominazione       String
+  iban                String?
+  stato               String   @default("BOZZA") // "BOZZA" | "ESPORTATA" | "INVIATA" | "PAGATA"
+  totaleDebiti        Decimal  @default(0) @db.Decimal(12, 2)
+  totaleCrediti       Decimal  @default(0) @db.Decimal(12, 2)
+  saldoFinale         Decimal  @default(0) @db.Decimal(12, 2)
+  datiContribuente    Json     // snapshot completo contribuente
+  sezioneErario       Json     // RigaErario[]
+  sezioneInps         Json     // RigaInps[]
+  sezioneRegioni      Json     // RigaRegioni[]
+  sezioneImu          Json     // RigaImu[]
+  sezioneInail        Json     // RigaInail[]
+  ultimoHashSha256    String?
+  contabilizzata      Boolean  @default(false)
+  note                String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([dataVersamento])
+  @@index([stato])
+  @@map("f24_deleghe")
 }

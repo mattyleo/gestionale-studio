@@ -1,8 +1,10 @@
 // src/app/(dashboard)/f24/page.tsx
-// Compilatore Modello F24 Ordinario (Web Nativo — Linux / Windows / Mac, zero Java)
-// Tutte le 5 sezioni ufficiali AdE (Erario, INPS, Regioni, IMU/Enti Locali, INAIL) a piena larghezza,
-// auto-compilazione da Anagrafica (CF, Regione F24, Catastale, IBAN, Cod. Sede INPS + Matricola INPS, Cod. Sede/Ditta INAIL),
-// Stampa PDF A4, Export Tracciato Ministeriale 1.900 caratteri (A/M/V/Z) con SHA-256 e Contabilizzazione 1-clic in Prima Nota.
+// Compilatore & Archivio Modelli F24 Ordinari (Web Nativo — Linux / Windows / Mac, zero Java)
+// - Salvataggio persistente su DB (Archivio Modelli F24 per azienda/periodo/stato, Apri, Modifica, Duplica)
+// - Selettore Mese / Periodo di Riferimento in testata con applicazione automatica a tutte le sezioni
+// - Tutte le 5 sezioni ufficiali AdE (Erario, INPS, Regioni, IMU/Locali, INAIL) a piena larghezza
+// - Auto-compilazione da Anagrafica (CF, Regione F24, Catastale, IBAN, Sede/Matricola INPS, Sede/Ditta INAIL)
+// - Stampa PDF A4, Export Tracciato Ministeriale 1.900 byte (A/M/V/Z) con SHA-256 e Contabilizzazione 1-clic.
 
 'use client'
 
@@ -21,6 +23,11 @@ import {
   ExternalLink,
   ShieldCheck,
   Info,
+  Save,
+  FolderOpen,
+  Copy,
+  FilePlus2,
+  CalendarDays,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -51,14 +58,53 @@ const SEDI_INPS = sediInpsData as Array<{
   altriContributi: boolean
 }>
 
+const MESI_ITALIANI = [
+  { num: 1, code: '01', nome: 'Gennaio' },
+  { num: 2, code: '02', nome: 'Febbraio' },
+  { num: 3, code: '03', nome: 'Marzo' },
+  { num: 4, code: '04', nome: 'Aprile' },
+  { num: 5, code: '05', nome: 'Maggio' },
+  { num: 6, code: '06', nome: 'Giugno' },
+  { num: 7, code: '07', nome: 'Luglio' },
+  { num: 8, code: '08', nome: 'Agosto' },
+  { num: 9, code: '09', nome: 'Settembre' },
+  { num: 10, code: '10', nome: 'Ottobre' },
+  { num: 11, code: '11', nome: 'Novembre' },
+  { num: 12, code: '12', nome: 'Dicembre' },
+]
+
+const STATI_BADGE: Record<string, { label: string; cls: string }> = {
+  BOZZA: { label: 'Bozza', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
+  ESPORTATA: { label: 'Esportata .f24', cls: 'bg-blue-100 text-blue-800 border-blue-300' },
+  INVIATA: { label: 'Inviata AdE', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
+  PAGATA: { label: 'Pagata / Quietanzata', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
+}
+
 export default function ModelloF24Page() {
   const { toast } = useToast()
-  const annoCorrente = String(new Date().getFullYear())
-  const meseCorrente = String(new Date().getMonth() + 1).padStart(2, '0')
+  const oggi = new Date()
+  const annoCorrente = String(oggi.getFullYear())
+  const meseCorrenteNum = oggi.getMonth() + 1
+  const meseCorrente = String(meseCorrenteNum).padStart(2, '0')
 
   const [aziende, setAziende] = React.useState<any[]>([])
   const [aziendaId, setAziendaId] = React.useState<string>('')
   const [cfStudioIntermediario, setCfStudioIntermediario] = React.useState<string>('')
+
+  // Identità modello F24 salvato su DB
+  const [delegaId, setDelegaId] = React.useState<string | null>(null)
+  const [titoloDelega, setTitoloDelega] = React.useState<string>('')
+  const [statoDelega, setStatoDelega] = React.useState<string>('BOZZA')
+  const [periodoMese, setPeriodoMese] = React.useState<number>(meseCorrenteNum)
+  const [periodoAnno, setPeriodoAnno] = React.useState<number>(oggi.getFullYear())
+  const [noteDelega, setNoteDelega] = React.useState<string>('')
+
+  // Archivio deleghe salvate
+  const [archivioDeleghe, setArchivioDeleghe] = React.useState<any[]>([])
+  const [filtroArchivioAzienda, setFiltroArchivioAzienda] = React.useState<string>('TUTTE')
+  const [mostraArchivio, setMostraArchivio] = React.useState<boolean>(true)
+  const [salvando, setSalvando] = React.useState(false)
+
   const [contribuente, setContribuente] = React.useState({
     codiceFiscale: '',
     denominazione: '',
@@ -73,11 +119,11 @@ export default function ModelloF24Page() {
     codiceSedeInail: '',
     codiceDittaInail: '',
     numeroRiferimentoInail: '',
-    dataVersamento: new Date().toISOString().split('T')[0],
+    dataVersamento: oggi.toISOString().split('T')[0],
   })
 
   const [erario, setErario] = React.useState<F24RigaErario[]>([
-    { id: 'e1', codiceTributo: '6001', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' },
+    { id: 'e1', codiceTributo: '6001', rateazione: `00${meseCorrente}`, anno: annoCorrente, debito: '', credito: '' },
   ])
   const [inps, setInps] = React.useState<F24RigaInps[]>([])
   const [regioni, setRegioni] = React.useState<F24RigaRegioni[]>([])
@@ -93,13 +139,24 @@ export default function ModelloF24Page() {
   } | null>(null)
   const [erroriValidazione, setErroriValidazione] = React.useState<string[]>([])
 
+  const caricaArchivio = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/f24', { cache: 'no-store' })
+      if (res.ok) {
+        const d = await res.json()
+        setArchivioDeleghe(d.deleghe || [])
+      }
+    } catch {
+      // ignore
+    }
+  }, [])
+
   React.useEffect(() => {
     fetch('/api/aziende?perPagina=300')
       .then((r) => r.json())
       .then((d) => setAziende(d.aziende || []))
       .catch(() => {})
 
-    // Carica C.F. dello Studio Emittente (se configurato) per il Record A (intermediario)
     fetch('/api/impostazioni')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -107,7 +164,36 @@ export default function ModelloF24Page() {
         if (cf) setCfStudioIntermediario(String(cf).trim().toUpperCase())
       })
       .catch(() => {})
-  }, [])
+
+    caricaArchivio()
+  }, [caricaArchivio])
+
+  const meseCode = String(periodoMese).padStart(2, '0')
+  const periodoMMAAAA = `${meseCode}/${periodoAnno}`
+
+  // Applica il Mese/Anno selezionato in testata a tutte le righe di tutte le sezioni
+  const applicaPeriodoATutteLeRighe = (m = periodoMese, a = periodoAnno) => {
+    const mc = String(m).padStart(2, '0')
+    const mmAaaa = `${mc}/${a}`
+    const annoStr = String(a)
+    setErario((prev) =>
+      prev.map((r) => ({
+        ...r,
+        anno: annoStr,
+        rateazione: ['1001', '1040', '1012', '1019', '1020'].includes(r.codiceTributo) || r.rateazione.startsWith('00') ? `00${mc}` : r.rateazione || '0101',
+      }))
+    )
+    setInps((prev) => prev.map((r) => ({ ...r, periodoDa: mmAaaa, periodoA: mmAaaa })))
+    setRegioni((prev) =>
+      prev.map((r) => ({
+        ...r,
+        anno: annoStr,
+        rateazione: r.codiceTributo === '3802' || r.rateazione.startsWith('00') ? `00${mc}` : r.rateazione || '0101',
+      }))
+    )
+    setImu((prev) => prev.map((r) => ({ ...r, anno: annoStr })))
+    toast({ title: `Periodo ${mmAaaa} applicato a tutte le righe del modello F24` })
+  }
 
   const selezionaAzienda = (id: string) => {
     setAziendaId(id)
@@ -138,7 +224,11 @@ export default function ModelloF24Page() {
       numeroRiferimentoInail: rifInail,
     }))
 
-    // Automatismo: aggiorna automaticamente eventuali righe INPS/INAIL/Regioni/IMU già aperte con i codici anagrafici
+    if (!titoloDelega) {
+      const nomeMese = MESI_ITALIANI.find((x) => x.num === periodoMese)?.nome || meseCode
+      setTitoloDelega(`F24 ${nomeMese} ${periodoAnno} — ${az.ragioneSociale}`)
+    }
+
     if (sedeInps || matrInps) {
       setInps((prev) =>
         prev.map((r) => ({
@@ -184,6 +274,147 @@ export default function ModelloF24Page() {
     return { e, i, reg, im, ina, saldoFinale, totDebiti, totCrediti }
   }, [erario, inps, regioni, imu, inail])
 
+  // Salva o aggiorna modello F24 nel database
+  const salvaModelloF24 = async (override?: { stato?: string; ultimoHashSha256?: string; contabilizzata?: boolean; silenzioso?: boolean }) => {
+    if (!contribuente.codiceFiscale.trim() || !contribuente.denominazione.trim()) {
+      if (!override?.silenzioso) {
+        toast({ title: 'Compila Codice Fiscale e Contribuente (o seleziona un cliente) prima di salvare', variant: 'destructive' })
+      }
+      return null
+    }
+    setSalvando(true)
+    try {
+      const nomeMese = MESI_ITALIANI.find((x) => x.num === periodoMese)?.nome || meseCode
+      const titoloFinale = titoloDelega.trim() || `F24 ${nomeMese} ${periodoAnno} — ${contribuente.denominazione}`
+      const payload = {
+        companyId: aziendaId || null,
+        titolo: titoloFinale,
+        periodoMese,
+        periodoAnno,
+        dataVersamento: contribuente.dataVersamento,
+        codiceFiscale: contribuente.codiceFiscale,
+        denominazione: contribuente.denominazione,
+        iban: contribuente.iban || null,
+        stato: override?.stato || statoDelega,
+        totaleDebiti: totali.totDebiti,
+        totaleCrediti: totali.totCrediti,
+        saldoFinale: totali.saldoFinale,
+        datiContribuente: contribuente,
+        sezioneErario: erario,
+        sezioneInps: inps,
+        sezioneRegioni: regioni,
+        sezioneImu: imu,
+        sezioneInail: inail,
+        ultimoHashSha256: override?.ultimoHashSha256 ?? ultimoExportInfo?.sha256 ?? null,
+        contabilizzata: override?.contabilizzata ?? undefined,
+        note: noteDelega || null,
+      }
+
+      const url = delegaId ? `/api/f24/${delegaId}` : '/api/f24'
+      const method = delegaId ? 'PUT' : 'POST'
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Errore salvataggio F24')
+
+      setDelegaId(json.delega.id)
+      setTitoloDelega(json.delega.titolo || titoloFinale)
+      setStatoDelega(json.delega.stato || 'BOZZA')
+      await caricaArchivio()
+
+      if (!override?.silenzioso) {
+        toast({
+          title: delegaId ? '✅ Modello F24 aggiornato in archivio' : '✅ Modello F24 salvato in archivio',
+          description: `${titoloFinale} — Saldo ${formatEuro(totali.saldoFinale)}`,
+        })
+      }
+      return json.delega
+    } catch (e: any) {
+      if (!override?.silenzioso) {
+        toast({ title: 'Errore salvataggio F24', description: e.message, variant: 'destructive' })
+      }
+      return null
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  // Nuovo modello pulito
+  const nuovoModello = () => {
+    setDelegaId(null)
+    setTitoloDelega('')
+    setStatoDelega('BOZZA')
+    setNoteDelega('')
+    setErroriValidazione([])
+    setUltimoExportInfo(null)
+    setErario([{ id: `e-${Date.now()}`, codiceTributo: '', rateazione: `00${meseCode}`, anno: String(periodoAnno), debito: '', credito: '' }])
+    setInps([])
+    setRegioni([])
+    setImu([])
+    setInail([])
+    toast({ title: 'Nuovo Modello F24 pronto per la compilazione' })
+  }
+
+  // Riapri un modello F24 salvato dall'archivio
+  const apriDelegaSalvata = (d: any, duplica = false) => {
+    setErroriValidazione([])
+    setUltimoExportInfo(null)
+    setAziendaId(d.companyId || '')
+    setDelegaId(duplica ? null : d.id)
+    setStatoDelega(duplica ? 'BOZZA' : d.stato || 'BOZZA')
+    setNoteDelega(d.note || '')
+
+    const nextMese = duplica ? (d.periodoMese ? (d.periodoMese % 12) + 1 : periodoMese) : d.periodoMese || periodoMese
+    const nextAnno = duplica && d.periodoMese === 12 ? (d.periodoAnno || periodoAnno) + 1 : d.periodoAnno || periodoAnno
+    setPeriodoMese(nextMese)
+    setPeriodoAnno(nextAnno)
+
+    const nomeMese = MESI_ITALIANI.find((x) => x.num === nextMese)?.nome || String(nextMese).padStart(2, '0')
+    setTitoloDelega(duplica ? `F24 ${nomeMese} ${nextAnno} — ${d.denominazione}` : d.titolo || '')
+
+    const dc = (d.datiContribuente && typeof d.datiContribuente === 'object') ? d.datiContribuente : {}
+    setContribuente({
+      codiceFiscale: d.codiceFiscale || dc.codiceFiscale || '',
+      denominazione: d.denominazione || dc.denominazione || '',
+      comune: dc.comune || '',
+      provincia: dc.provincia || '',
+      codiceCatastale: dc.codiceCatastale || '',
+      codiceRegioneF24: dc.codiceRegioneF24 || '',
+      iban: d.iban || dc.iban || '',
+      codiceSedeInps: dc.codiceSedeInps || '',
+      sedeInpsDescrizione: dc.sedeInpsDescrizione || '',
+      matricolaInps: dc.matricolaInps || '',
+      codiceSedeInail: dc.codiceSedeInail || '',
+      codiceDittaInail: dc.codiceDittaInail || '',
+      numeroRiferimentoInail: dc.numeroRiferimentoInail || '',
+      dataVersamento: d.dataVersamento ? new Date(d.dataVersamento).toISOString().split('T')[0] : oggi.toISOString().split('T')[0],
+    })
+
+    setErario(Array.isArray(d.sezioneErario) ? d.sezioneErario : [])
+    setInps(Array.isArray(d.sezioneInps) ? d.sezioneInps : [])
+    setRegioni(Array.isArray(d.sezioneRegioni) ? d.sezioneRegioni : [])
+    setImu(Array.isArray(d.sezioneImu) ? d.sezioneImu : [])
+    setInail(Array.isArray(d.sezioneInail) ? d.sezioneInail : [])
+
+    toast({
+      title: duplica ? `Modello duplicato per ${nomeMese} ${nextAnno}` : `Modello F24 caricato: ${d.titolo || d.denominazione}`,
+      description: duplica ? 'Verifica gli importi e premi Salva Modello F24.' : undefined,
+    })
+  }
+
+  const eliminaDelegaSalvata = async (id: string) => {
+    if (!confirm('Eliminare definitivamente questo modello F24 dall\'archivio?')) return
+    const res = await fetch(`/api/f24/${id}`, { method: 'DELETE' })
+    if (res.ok) {
+      if (delegaId === id) setDelegaId(null)
+      await caricaArchivio()
+      toast({ title: 'Modello F24 eliminato dall\'archivio' })
+    }
+  }
+
   const aggiungiRigoInps = (causaleDefault = 'DM10') => {
     setInps((p) => [
       ...p,
@@ -192,8 +423,8 @@ export default function ModelloF24Page() {
         codiceSede: contribuente.codiceSedeInps || '',
         causale: causaleDefault,
         matricola: contribuente.matricolaInps || '',
-        periodoDa: `${meseCorrente}/${annoCorrente}`,
-        periodoA: `${meseCorrente}/${annoCorrente}`,
+        periodoDa: periodoMMAAAA,
+        periodoA: periodoMMAAAA,
         debito: '',
         credito: '',
       },
@@ -215,14 +446,15 @@ export default function ModelloF24Page() {
     ])
   }
 
-  // Preset rapidi di studio
+  // Preset rapidi di studio (usano automaticamente Mese/Anno selezionato in testata)
   const aggiungiPreset = (tipo: string) => {
+    const annoStr = String(periodoAnno)
     if (tipo === 'RIT_1040') {
-      setErario((p) => [...p, { id: `e-${Date.now()}`, codiceTributo: '1040', rateazione: `00${meseCorrente}`, anno: annoCorrente, debito: '', credito: '' }])
+      setErario((p) => [...p, { id: `e-${Date.now()}`, codiceTributo: '1040', rateazione: `00${meseCode}`, anno: annoStr, debito: '', credito: '' }])
     } else if (tipo === 'RIT_1001') {
-      setErario((p) => [...p, { id: `e-${Date.now()}`, codiceTributo: '1001', rateazione: `00${meseCorrente}`, anno: annoCorrente, debito: '', credito: '' }])
+      setErario((p) => [...p, { id: `e-${Date.now()}`, codiceTributo: '1001', rateazione: `00${meseCode}`, anno: annoStr, debito: '', credito: '' }])
     } else if (tipo === 'FORF_1792') {
-      setErario((p) => [...p, { id: `e-${Date.now()}`, codiceTributo: '1792', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' }])
+      setErario((p) => [...p, { id: `e-${Date.now()}`, codiceTributo: '1792', rateazione: '0101', anno: annoStr, debito: '', credito: '' }])
     } else if (tipo === 'INPS_DM10') {
       aggiungiRigoInps('DM10')
     } else if (tipo === 'INPS_CXX') {
@@ -232,11 +464,11 @@ export default function ModelloF24Page() {
     } else if (tipo === 'INAIL_P') {
       aggiungiRigoInail()
     } else if (tipo === 'ADD_REG') {
-      setRegioni((p) => [...p, { id: `r-${Date.now()}`, codiceRegione: contribuente.codiceRegioneF24 || '06', codiceTributo: '3801', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' }])
+      setRegioni((p) => [...p, { id: `r-${Date.now()}`, codiceRegione: contribuente.codiceRegioneF24 || '06', codiceTributo: '3802', rateazione: `00${meseCode}`, anno: annoStr, debito: '', credito: '' }])
     } else if (tipo === 'IMU_3918') {
-      setImu((p) => [...p, { id: `m-${Date.now()}`, codiceEnte: contribuente.codiceCatastale || '', codiceTributo: '3918', ravv: false, acc: false, saldo: true, numImmobili: '1', anno: annoCorrente, debito: '', credito: '' }])
+      setImu((p) => [...p, { id: `m-${Date.now()}`, codiceEnte: contribuente.codiceCatastale || '', codiceTributo: '3918', ravv: false, acc: false, saldo: true, numImmobili: '1', anno: annoStr, debito: '', credito: '' }])
     } else if (tipo === 'ADD_COM') {
-      setImu((p) => [...p, { id: `m-${Date.now()}`, codiceEnte: contribuente.codiceCatastale || '', codiceTributo: '3844', ravv: false, acc: false, saldo: true, numImmobili: '', anno: annoCorrente, debito: '', credito: '' }])
+      setImu((p) => [...p, { id: `m-${Date.now()}`, codiceEnte: contribuente.codiceCatastale || '', codiceTributo: '3848', ravv: false, acc: false, saldo: false, numImmobili: `00${meseCode}`, anno: annoStr, debito: '', credito: '' }])
     }
   }
 
@@ -257,8 +489,10 @@ export default function ModelloF24Page() {
     const eRows = erario.filter((x) => (parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) > 0).map((x) => `<tr><td class="mono">${x.codiceTributo}</td><td class="mono">${x.rateazione}</td><td class="mono">${x.anno}</td><td class="num">${(parseFloat(x.debito) || 0).toFixed(2)}</td><td class="num">${(parseFloat(x.credito) || 0).toFixed(2)}</td></tr>`).join('')
     const iRows = inps.filter((x) => (parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) > 0).map((x) => `<tr><td class="mono">${x.codiceSede}</td><td class="mono">${x.causale}</td><td class="mono">${x.matricola}</td><td class="mono">${x.periodoDa} - ${x.periodoA}</td><td class="num">${(parseFloat(x.debito) || 0).toFixed(2)}</td><td class="num">${(parseFloat(x.credito) || 0).toFixed(2)}</td></tr>`).join('')
     const rRows = regioni.filter((x) => (parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) > 0).map((x) => `<tr><td class="mono">${x.codiceRegione}</td><td class="mono">${x.codiceTributo}</td><td class="mono">${x.rateazione}</td><td class="mono">${x.anno}</td><td class="num">${(parseFloat(x.debito) || 0).toFixed(2)}</td><td class="num">${(parseFloat(x.credito) || 0).toFixed(2)}</td></tr>`).join('')
-    const mRows = imu.filter((x) => (parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) > 0).map((x) => `<tr><td class="mono">${x.codiceEnte}</td><td class="mono">${x.codiceTributo}</td><td>${[x.ravv ? 'RAVV' : '', x.acc ? 'ACC' : '', x.saldo ? 'SALDO' : ''].filter(Boolean).join('/')} ${x.numImmobili ? `(Imm: ${x.numImmobili})` : ''}</td><td class="mono">${x.anno}</td><td class="num">${(parseFloat(x.debito) || 0).toFixed(2)}</td><td class="num">${(parseFloat(x.credito) || 0).toFixed(2)}</td></tr>`).join('')
+    const mRows = imu.filter((x) => (parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) > 0).map((x) => `<tr><td class="mono">${x.codiceEnte}</td><td class="mono">${x.codiceTributo}</td><td>${[x.ravv ? 'RAVV' : '', x.acc ? 'ACC' : '', x.saldo ? 'SALDO' : ''].filter(Boolean).join('/')} ${x.numImmobili ? `(${x.numImmobili})` : ''}</td><td class="mono">${x.anno}</td><td class="num">${(parseFloat(x.debito) || 0).toFixed(2)}</td><td class="num">${(parseFloat(x.credito) || 0).toFixed(2)}</td></tr>`).join('')
     const aRows = inail.filter((x) => (parseFloat(x.debito) || 0) + (parseFloat(x.credito) || 0) > 0).map((x) => `<tr><td class="mono">${x.codiceSede}</td><td class="mono">${x.posizione}</td><td class="mono">${x.numeroRif}</td><td class="mono">${x.causale}</td><td class="num">${(parseFloat(x.debito) || 0).toFixed(2)}</td><td class="num">${(parseFloat(x.credito) || 0).toFixed(2)}</td></tr>`).join('')
+
+    const nomeMese = MESI_ITALIANI.find((x) => x.num === periodoMese)?.nome || meseCode
 
     w.document.write(`<!doctype html><html lang="it"><head><meta charset="utf-8" />
       <title>Modello F24 Ordinario — ${contribuente.denominazione || contribuente.codiceFiscale}</title>
@@ -278,13 +512,13 @@ export default function ModelloF24Page() {
       <div class="head">
         <h1>MODELLO DI PAGAMENTO UNIFICATO — F24 ORDINARIO</h1>
         <div><strong>Contribuente:</strong> ${contribuente.denominazione || '—'} &nbsp;|&nbsp; <strong>Codice Fiscale:</strong> <span class="mono">${contribuente.codiceFiscale || '—'}</span></div>
-        <div><strong>Domicilio Fiscale:</strong> ${contribuente.comune || '—'} (${contribuente.provincia || '—'}) &nbsp;|&nbsp; <strong>Data Scadenza / Addebito:</strong> ${contribuente.dataVersamento}</div>
-        <div><strong>IBAN Addebito:</strong> <span class="mono">${contribuente.iban || 'Non indicato (o saldo zero)'}</span></div>
+        <div><strong>Periodo di Riferimento:</strong> ${nomeMese} ${periodoAnno} &nbsp;|&nbsp; <strong>Data Scadenza / Addebito:</strong> ${contribuente.dataVersamento}</div>
+        <div><strong>Domicilio Fiscale:</strong> ${contribuente.comune || '—'} (${contribuente.provincia || '—'}) &nbsp;|&nbsp; <strong>IBAN Addebito:</strong> <span class="mono">${contribuente.iban || 'Non indicato (o saldo zero)'}</span></div>
       </div>
-      ${renderSez('SEZIONE ERARIO', ['Cod. Tributo', 'Rateaz./Mese', 'Anno Rif.', 'Importi a Debito (€)', 'Importi a Credito (€)'], eRows, totali.e)}
+      ${renderSez('SEZIONE ERARIO', ['Cod. Tributo', 'Mese / Rateaz.', 'Anno Rif.', 'Importi a Debito (€)', 'Importi a Credito (€)'], eRows, totali.e)}
       ${renderSez('SEZIONE INPS', ['Cod. Sede', 'Causale', 'Matricola INPS', 'Periodo', 'Importi a Debito (€)', 'Importi a Credito (€)'], iRows, totali.i)}
-      ${renderSez('SEZIONE REGIONI', ['Cod. Regione', 'Cod. Tributo', 'Rateaz./Mese', 'Anno Rif.', 'Importi a Debito (€)', 'Importi a Credito (€)'], rRows, totali.reg)}
-      ${renderSez('SEZIONE IMU ED ALTRI TRIBUTI LOCALI', ['Cod. Ente', 'Cod. Tributo', 'Opzioni', 'Anno Rif.', 'Importi a Debito (€)', 'Importi a Credito (€)'], mRows, totali.im)}
+      ${renderSez('SEZIONE REGIONI', ['Cod. Regione', 'Cod. Tributo', 'Mese / Rateaz.', 'Anno Rif.', 'Importi a Debito (€)', 'Importi a Credito (€)'], rRows, totali.reg)}
+      ${renderSez('SEZIONE IMU ED ALTRI TRIBUTI LOCALI', ['Cod. Ente', 'Cod. Tributo', 'Opzioni / Mese', 'Anno Rif.', 'Importi a Debito (€)', 'Importi a Credito (€)'], mRows, totali.im)}
       ${renderSez('SEZIONE ALTRI ENTI PREVIDENZIALI (INAIL)', ['Cod. Sede', 'Cod. Ditta / Pos.', 'N. Rif.', 'Causale', 'Importi a Debito (€)', 'Importi a Credito (€)'], aRows, totali.ina)}
       <div class="saldo">
         <span>SALDO FINALE DA VERSARE (EURO)</span>
@@ -298,7 +532,7 @@ export default function ModelloF24Page() {
     w.document.close()
   }
 
-  // Esportazione tracciato ministeriale F24 (Record A / M / V / Z a lunghezza fissa 1.900 byte ASCII)
+  // Esportazione tracciato ministeriale F24 (Record A / M / V / Z a lunghezza fissa 1.900 byte ASCII) + salvataggio automatico
   const scaricaFileTelematicoF24 = async () => {
     const payload = {
       contribuente: {
@@ -344,6 +578,9 @@ export default function ModelloF24Page() {
         sha256: hex,
       })
 
+      // Salva automaticamente in archivio marcandolo ESPORTATA
+      await salvaModelloF24({ stato: statoDelega === 'PAGATA' || statoDelega === 'INVIATA' ? statoDelega : 'ESPORTATA', ultimoHashSha256: hex, silenzioso: true })
+
       const blob = new Blob([res.contenuto], { type: 'text/plain;charset=iso-8859-1' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -353,8 +590,8 @@ export default function ModelloF24Page() {
       URL.revokeObjectURL(url)
 
       toast({
-        title: '✅ File telematico .f24 generato (1.900 byte/record)',
-        description: `${res.numeroRecord} record A/M/V/Z (${res.dimensioneByte.toLocaleString('it-IT')} byte). Pronto per Desktop Telematico → Controlla.`,
+        title: '✅ File .f24 esportato e salvato in archivio',
+        description: `${res.numeroRecord} record × 1.900 byte (${res.dimensioneByte.toLocaleString('it-IT')} byte). Pronto per Desktop Telematico → Controlla.`,
       })
     } catch (e: any) {
       toast({ title: 'Errore generazione file .f24', description: e.message, variant: 'destructive' })
@@ -388,7 +625,7 @@ export default function ModelloF24Page() {
           dataRegistrazione: contribuente.dataVersamento,
           dataDocumento: contribuente.dataVersamento,
           numeroDocumento: `F24-${contribuente.dataVersamento}`,
-          descrizione: `Versamento Delega F24 (${codiciUsati.join(', ') || 'Tributi'})`,
+          descrizione: `Versamento Delega F24 ${periodoMMAAAA} (${codiciUsati.join(', ') || 'Tributi'})`,
           anagraficaSoggetto: 'Erario / INPS / INAIL / Enti Locali (F24)',
           registroCodice: 'GEN',
           tipoRegistro: 'GENERALE',
@@ -401,18 +638,25 @@ export default function ModelloF24Page() {
           contoAvereNome: 'Banca c/c (addebito F24)',
           importoDare: totali.saldoFinale,
           importoAvere: totali.saldoFinale,
-          note: `Saldo F24 € ${totali.saldoFinale.toFixed(2)} | Debiti € ${totali.totDebiti.toFixed(2)} | Crediti comp. € ${totali.totCrediti.toFixed(2)}`,
+          note: `Periodo ${periodoMMAAAA} | Saldo F24 € ${totali.saldoFinale.toFixed(2)} | Debiti € ${totali.totDebiti.toFixed(2)} | Crediti comp. € ${totali.totCrediti.toFixed(2)}`,
         }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error)
-      toast({ title: '✅ Delega F24 contabilizzata in Prima Nota', description: json.messaggio })
+
+      await salvaModelloF24({ contabilizzata: true, silenzioso: true })
+      toast({ title: '✅ Delega F24 contabilizzata in Prima Nota e salvata', description: json.messaggio })
     } catch (e: any) {
       toast({ title: 'Errore contabilizzazione F24', description: e.message, variant: 'destructive' })
     } finally {
       setContabilizzando(false)
     }
   }
+
+  const delegheFiltrate = React.useMemo(() => {
+    if (filtroArchivioAzienda === 'TUTTE') return archivioDeleghe
+    return archivioDeleghe.filter((d) => d.companyId === filtroArchivioAzienda)
+  }, [archivioDeleghe, filtroArchivioAzienda])
 
   return (
     <div className="space-y-5 max-w-6xl mx-auto pb-8">
@@ -430,16 +674,27 @@ export default function ModelloF24Page() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
             <Landmark className="h-6 w-6 text-blue-600 shrink-0" />
-            Compilatore Modello F24 Ordinario (Web Nativo)
+            Modello F24 Ordinario &amp; Archivio Deleghe
           </h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            Pre-compilazione automatica da Anagrafica (INPS, INAIL, IBAN, Comune/Regione), stampa PDF A4 e file telematico ministeriale{' '}
-            <strong className="text-gray-700">1.900 caratteri (A/M/V/Z)</strong> per Desktop Telematico.
+            Compila, <strong>salva in archivio</strong> per cliente e mese, stampa PDF A4 ed esporta il tracciato ministeriale{' '}
+            <strong className="text-gray-700">1.900 byte (A/M/V/Z)</strong> per Desktop Telematico.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={nuovoModello} className="text-xs">
+            <FilePlus2 className="h-4 w-4 mr-1.5" /> Nuovo F24
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => salvaModelloF24()}
+            disabled={salvando}
+            className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+          >
+            <Save className="h-4 w-4 mr-1.5" /> {salvando ? 'Salvataggio...' : delegaId ? 'Aggiorna F24 Salvato' : 'Salva Modello F24'}
+          </Button>
           <Button variant="outline" size="sm" onClick={stampaF24A4} className="text-xs">
-            <Printer className="h-4 w-4 mr-1.5" /> Stampa F24 (PDF A4)
+            <Printer className="h-4 w-4 mr-1.5" /> Stampa PDF A4
           </Button>
           <Button
             variant="outline"
@@ -447,7 +702,7 @@ export default function ModelloF24Page() {
             onClick={scaricaFileTelematicoF24}
             className="text-xs border-blue-400 text-blue-900 bg-blue-50 hover:bg-blue-100 font-semibold"
           >
-            <Download className="h-4 w-4 mr-1.5" /> Esporta .f24 (1.900 car. Entratel)
+            <Download className="h-4 w-4 mr-1.5" /> Esporta .f24 (Entratel)
           </Button>
           <Button
             size="sm"
@@ -455,10 +710,109 @@ export default function ModelloF24Page() {
             disabled={contabilizzando || !aziendaId || totali.saldoFinale <= 0}
             className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
           >
-            <BookOpen className="h-4 w-4 mr-1.5" /> {contabilizzando ? 'Salvataggio...' : 'Contabilizza in Prima Nota'}
+            <BookOpen className="h-4 w-4 mr-1.5" /> {contabilizzando ? 'Salvataggio...' : 'Contabilizza'}
           </Button>
         </div>
       </div>
+
+      {/* ARCHIVIO MODELLI F24 SALVATI */}
+      <Card className="border border-indigo-200 shadow-sm overflow-hidden">
+        <CardHeader className="py-2.5 px-4 bg-indigo-50/70 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setMostraArchivio((v) => !v)}
+            className="flex items-center gap-2 text-left"
+          >
+            <FolderOpen className="h-4 w-4 text-indigo-700" />
+            <span className="text-xs font-bold text-indigo-950 uppercase tracking-wider">
+              Archivio Modelli F24 Salvati ({archivioDeleghe.length})
+            </span>
+            <span className="text-[11px] text-indigo-700 underline ml-1">
+              {mostraArchivio ? 'Nascondi' : 'Mostra elenco'}
+            </span>
+          </button>
+          <div className="flex items-center gap-2">
+            <Select value={filtroArchivioAzienda} onValueChange={setFiltroArchivioAzienda}>
+              <SelectTrigger className="w-60 h-7 text-xs bg-white">
+                <SelectValue placeholder="Filtra per azienda..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="TUTTE" className="text-xs">Tutte le aziende ({archivioDeleghe.length})</SelectItem>
+                {aziende.map((a) => (
+                  <SelectItem key={a.id} value={a.id} className="text-xs">
+                    {a.ragioneSociale}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+        {mostraArchivio && (
+          <CardContent className="p-0 overflow-x-auto max-h-60 overflow-y-auto">
+            {delegheFiltrate.length === 0 ? (
+              <div className="p-4 text-center text-xs text-gray-500">
+                Nessun modello F24 salvato finora. Compila i dati sotto e clicca <strong>Salva Modello F24</strong> per conservarlo in archivio.
+              </div>
+            ) : (
+              <Table className="min-w-[760px]">
+                <TableHeader className="bg-slate-50 sticky top-0">
+                  <TableRow className="text-[11px]">
+                    <TableHead>Periodo</TableHead>
+                    <TableHead>Azienda / Contribuente</TableHead>
+                    <TableHead>Scadenza</TableHead>
+                    <TableHead className="text-right">Saldo Finale</TableHead>
+                    <TableHead>Stato</TableHead>
+                    <TableHead className="text-right">Azioni</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {delegheFiltrate.map((d) => {
+                    const st = STATI_BADGE[d.stato] || STATI_BADGE.BOZZA
+                    const nomeM = d.periodoMese ? MESI_ITALIANI.find((x) => x.num === d.periodoMese)?.nome : null
+                    const isCorrente = delegaId === d.id
+                    return (
+                      <TableRow key={d.id} className={`text-xs ${isCorrente ? 'bg-indigo-50/60' : ''}`}>
+                        <TableCell className="font-mono font-semibold text-indigo-900 whitespace-nowrap">
+                          {nomeM && d.periodoAnno ? `${nomeM.slice(0, 3)} ${d.periodoAnno}` : '—'}
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-semibold text-gray-900">{d.denominazione}</div>
+                          <div className="text-[10px] text-gray-500 font-mono">{d.codiceFiscale}{d.titolo ? ` • ${d.titolo}` : ''}</div>
+                        </TableCell>
+                        <TableCell className="font-mono text-gray-700 whitespace-nowrap">
+                          {d.dataVersamento ? new Date(d.dataVersamento).toLocaleDateString('it-IT') : '—'}
+                        </TableCell>
+                        <TableCell className="text-right font-mono font-bold text-blue-900 whitespace-nowrap">
+                          {formatEuro(Number(d.saldoFinale || 0))}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className={`text-[10px] ${st.cls}`}>{st.label}</Badge>
+                          {d.contabilizzata && (
+                            <Badge variant="outline" className="ml-1 text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
+                              Prima Nota ✓
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right whitespace-nowrap space-x-1">
+                          <Button type="button" variant="outline" size="sm" className="h-6 text-[11px] px-2" onClick={() => apriDelegaSalvata(d, false)}>
+                            Apri
+                          </Button>
+                          <Button type="button" variant="outline" size="sm" className="h-6 text-[11px] px-2" title="Duplica per il mese successivo" onClick={() => apriDelegaSalvata(d, true)}>
+                            <Copy className="h-3 w-3 mr-1" /> Mese succ.
+                          </Button>
+                          <button type="button" onClick={() => eliminaDelegaSalvata(d.id)} className="text-gray-400 hover:text-red-600 p-1 align-middle">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        )}
+      </Card>
 
       {/* Eventuali errori bloccanti rilevati in fase di export */}
       {erroriValidazione.length > 0 && (
@@ -475,14 +829,21 @@ export default function ModelloF24Page() {
         </div>
       )}
 
-      {/* 1. Dati Contribuente & Auto-compilazione da Anagrafica */}
+      {/* 1. Dati Contribuente, Periodo/Mese & Auto-compilazione da Anagrafica */}
       <Card className="border shadow-sm">
         <CardHeader className="pb-3 bg-blue-50/60 border-b">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-sm font-bold text-blue-950">1. Dati Contribuente, Codici INPS/INAIL &amp; Addebito Bancario</CardTitle>
+              <CardTitle className="text-sm font-bold text-blue-950 flex items-center gap-2">
+                1. Dati Contribuente, Periodo (Mese/Anno) &amp; Addebito Bancario
+                {delegaId && (
+                  <Badge className="bg-indigo-100 text-indigo-800 border-indigo-300 text-[10px]">
+                    In modifica (salvato in archivio)
+                  </Badge>
+                )}
+              </CardTitle>
               <CardDescription className="text-xs">
-                Seleziona un cliente per caricare automaticamente C.F., Domicilio, Regione F24, IBAN, Sede/Matricola INPS e Posizione INAIL.
+                Seleziona cliente e mese di riferimento per pre-compilare C.F., Periodo, Regione F24, IBAN, Sede/Matricola INPS e Posizione INAIL.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -510,6 +871,70 @@ export default function ModelloF24Page() {
         </CardHeader>
 
         <CardContent className="p-4 space-y-3 text-xs">
+          {/* Riga Periodo / Mese + Titolo + Stato */}
+          <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+            <div className="space-y-1">
+              <Label className="text-xs font-bold text-amber-950 flex items-center gap-1">
+                <CalendarDays className="h-3.5 w-3.5" /> Mese Riferimento *
+              </Label>
+              <Select value={String(periodoMese)} onValueChange={(v) => setPeriodoMese(Number(v))}>
+                <SelectTrigger className="h-8 text-xs bg-white font-semibold">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MESI_ITALIANI.map((m) => (
+                    <SelectItem key={m.num} value={String(m.num)} className="text-xs">
+                      {m.code} — {m.nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-bold text-amber-950">Anno Rif. *</Label>
+              <Input
+                type="number"
+                value={periodoAnno}
+                onChange={(e) => setPeriodoAnno(Number(e.target.value) || oggi.getFullYear())}
+                className="h-8 font-mono text-xs bg-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => applicaPeriodoATutteLeRighe()}
+                className="h-8 w-full text-[11px] bg-white border-amber-400 text-amber-950 hover:bg-amber-100 font-semibold"
+              >
+                Applica {periodoMMAAAA} alle righe
+              </Button>
+            </div>
+            <div className="space-y-1 lg:col-span-2">
+              <Label className="text-xs font-semibold text-amber-950">Descrizione / Titolo Modello (per archivio)</Label>
+              <Input
+                value={titoloDelega}
+                onChange={(e) => setTitoloDelega(e.target.value)}
+                placeholder={`es. F24 ${MESI_ITALIANI.find((x) => x.num === periodoMese)?.nome} ${periodoAnno}`}
+                className="h-8 text-xs bg-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-amber-950">Stato Delega</Label>
+              <Select value={statoDelega} onValueChange={setStatoDelega}>
+                <SelectTrigger className="h-8 text-xs bg-white font-semibold">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="BOZZA" className="text-xs">Bozza</SelectItem>
+                  <SelectItem value="ESPORTATA" className="text-xs">Esportata .f24</SelectItem>
+                  <SelectItem value="INVIATA" className="text-xs">Inviata AdE</SelectItem>
+                  <SelectItem value="PAGATA" className="text-xs">Pagata / Quietanzata</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Codice Fiscale *</Label>
@@ -585,9 +1010,9 @@ export default function ModelloF24Page() {
                 INAIL: {contribuente.codiceSedeInail || contribuente.codiceDittaInail ? `${contribuente.codiceSedeInail || '—'} / ${contribuente.codiceDittaInail || '—'}` : 'Non impostato'}
               </Badge>
             </div>
-            {aziendaId && (!contribuente.codiceSedeInps || !contribuente.matricolaInps) && (
+            {aziendaId && (!contribuente.codiceSedeInps || !contribuente.matricolaInps || !contribuente.codiceDittaInail) && (
               <Link href={`/aziende/${aziendaId}`} className="text-[11px] font-semibold text-indigo-700 hover:underline">
-                + Completa Sede/Matricola INPS in Anagrafica →
+                + Completa codici INPS / INAIL in Anagrafica →
               </Link>
             )}
           </div>
@@ -597,7 +1022,7 @@ export default function ModelloF24Page() {
       {/* Preset Rapidi */}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs font-semibold text-gray-600 flex items-center gap-1 mr-1">
-          <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Aggiungi rapido:
+          <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Aggiungi rapido ({periodoMMAAAA}):
         </span>
         {[
           ['RIT_1040', '+ Ritenute Autonomi (1040)'],
@@ -606,8 +1031,8 @@ export default function ModelloF24Page() {
           ['INPS_DM10', '+ INPS Dipendenti (DM10)'],
           ['INPS_CXX', '+ INPS Gest. Separata (CXX)'],
           ['INPS_AF', '+ INPS Artigiani (AF)'],
-          ['ADD_REG', '+ Add. Regionale (3801)'],
-          ['ADD_COM', '+ Add. Comunale (3844)'],
+          ['ADD_REG', '+ Add. Regionale (3802)'],
+          ['ADD_COM', '+ Add. Comunale (3848)'],
           ['IMU_3918', '+ Saldo IMU (3918)'],
           ['INAIL_P', '+ Premio INAIL'],
         ].map(([k, lbl]) => (
@@ -630,7 +1055,7 @@ export default function ModelloF24Page() {
             onClick={() =>
               setErario((p) => [
                 ...p,
-                { id: `e-${Date.now()}`, codiceTributo: '', rateazione: '0101', anno: annoCorrente, debito: '', credito: '' },
+                { id: `e-${Date.now()}`, codiceTributo: '', rateazione: `00${meseCode}`, anno: String(periodoAnno), debito: '', credito: '' },
               ])
             }
           >
@@ -642,7 +1067,7 @@ export default function ModelloF24Page() {
             <TableHeader className="bg-slate-50">
               <TableRow className="text-[11px]">
                 <TableHead className="w-32">Cod. Tributo</TableHead>
-                <TableHead className="w-32">Rateaz. / Mese</TableHead>
+                <TableHead className="w-36">Mese (00MM) / Rateaz.</TableHead>
                 <TableHead className="w-28">Anno Rif.</TableHead>
                 <TableHead className="text-right w-40">Importo a Debito (€)</TableHead>
                 <TableHead className="text-right w-40">Importo a Credito (€)</TableHead>
@@ -656,7 +1081,7 @@ export default function ModelloF24Page() {
                     <Input
                       value={r.codiceTributo}
                       onChange={(e) => setErario((p) => p.map((x) => (x.id === r.id ? { ...x, codiceTributo: e.target.value.toUpperCase() } : x)))}
-                      placeholder="es. 6001"
+                      placeholder="es. 1001"
                       maxLength={4}
                       className="h-8 text-xs font-mono"
                     />
@@ -665,7 +1090,7 @@ export default function ModelloF24Page() {
                     <Input
                       value={r.rateazione}
                       onChange={(e) => setErario((p) => p.map((x) => (x.id === r.id ? { ...x, rateazione: e.target.value } : x)))}
-                      placeholder="0101"
+                      placeholder={`00${meseCode} o 0101`}
                       maxLength={4}
                       className="h-8 text-xs font-mono"
                     />
@@ -833,7 +1258,7 @@ export default function ModelloF24Page() {
         )}
       </Card>
 
-      {/* SEZIONE 3: REGIONI (Full-width, mai più tagliata) */}
+      {/* SEZIONE 3: REGIONI */}
       <Card className="border shadow-sm overflow-hidden">
         <CardHeader className="py-2.5 px-4 bg-emerald-800 text-white flex flex-row items-center justify-between">
           <CardTitle className="text-xs font-bold uppercase tracking-wider">
@@ -849,9 +1274,9 @@ export default function ModelloF24Page() {
                 {
                   id: `r-${Date.now()}`,
                   codiceRegione: contribuente.codiceRegioneF24 || '06',
-                  codiceTributo: '3801',
-                  rateazione: '0101',
-                  anno: annoCorrente,
+                  codiceTributo: '3802',
+                  rateazione: `00${meseCode}`,
+                  anno: String(periodoAnno),
                   debito: '',
                   credito: '',
                 },
@@ -868,7 +1293,7 @@ export default function ModelloF24Page() {
                 <TableRow className="text-[11px]">
                   <TableHead className="w-28">Cod. Regione</TableHead>
                   <TableHead className="w-32">Cod. Tributo</TableHead>
-                  <TableHead className="w-32">Rateaz. / Mese</TableHead>
+                  <TableHead className="w-36">Mese (00MM) / Rateaz.</TableHead>
                   <TableHead className="w-28">Anno Rif.</TableHead>
                   <TableHead className="text-right w-40">Debito (€)</TableHead>
                   <TableHead className="text-right w-40">Credito (€)</TableHead>
@@ -898,6 +1323,7 @@ export default function ModelloF24Page() {
                       <Input
                         value={r.rateazione}
                         onChange={(e) => setRegioni((p) => p.map((x) => (x.id === r.id ? { ...x, rateazione: e.target.value } : x)))}
+                        placeholder={`00${meseCode} o 0101`}
                         maxLength={4}
                         className="h-8 text-xs font-mono"
                       />
@@ -951,7 +1377,7 @@ export default function ModelloF24Page() {
         )}
       </Card>
 
-      {/* SEZIONE 4: IMU & TRIBUTI LOCALI (Full-width con Ravv/Acc/Saldo/N.Imm) */}
+      {/* SEZIONE 4: IMU & TRIBUTI LOCALI */}
       <Card className="border shadow-sm overflow-hidden">
         <CardHeader className="py-2.5 px-4 bg-amber-800 text-white flex flex-row items-center justify-between">
           <CardTitle className="text-xs font-bold uppercase tracking-wider">
@@ -972,7 +1398,7 @@ export default function ModelloF24Page() {
                   acc: false,
                   saldo: true,
                   numImmobili: '1',
-                  anno: annoCorrente,
+                  anno: String(periodoAnno),
                   debito: '',
                   credito: '',
                 },
@@ -990,7 +1416,7 @@ export default function ModelloF24Page() {
                   <TableHead className="w-28">Cod. Ente</TableHead>
                   <TableHead className="w-28">Cod. Tributo</TableHead>
                   <TableHead className="w-40">Opzioni (R / A / S)</TableHead>
-                  <TableHead className="w-20">N. Imm.</TableHead>
+                  <TableHead className="w-28">N. Imm. / Mese</TableHead>
                   <TableHead className="w-24">Anno</TableHead>
                   <TableHead className="text-right w-36">Debito (€)</TableHead>
                   <TableHead className="text-right w-36">Credito (€)</TableHead>
@@ -1037,7 +1463,8 @@ export default function ModelloF24Page() {
                       <Input
                         value={r.numImmobili}
                         onChange={(e) => setImu((p) => p.map((x) => (x.id === r.id ? { ...x, numImmobili: e.target.value.replace(/\D/g, '') } : x)))}
-                        maxLength={3}
+                        placeholder="1 o 00MM"
+                        maxLength={4}
                         className="h-8 text-xs font-mono text-center"
                       />
                     </TableCell>
@@ -1090,7 +1517,7 @@ export default function ModelloF24Page() {
         )}
       </Card>
 
-      {/* SEZIONE 5: INAIL / ALTRI ENTI PREVIDENZIALI (ora visibile e collegata ad Anagrafica!) */}
+      {/* SEZIONE 5: INAIL / ALTRI ENTI PREVIDENZIALI */}
       <Card className="border shadow-sm overflow-hidden">
         <CardHeader className="py-2.5 px-4 bg-purple-900 text-white flex flex-row items-center justify-between">
           <CardTitle className="text-xs font-bold uppercase tracking-wider">
@@ -1204,7 +1631,7 @@ export default function ModelloF24Page() {
               ) : (
                 <CheckCircle2 className="h-5 w-5 text-emerald-600" />
               )}
-              <span>SALDO FINALE DELEGA F24</span>
+              <span>SALDO FINALE DELEGA F24 ({periodoMMAAAA})</span>
             </div>
             <div className="text-xs text-slate-600">
               Totale Debiti: <strong>{formatEuro(totali.totDebiti)}</strong> • Totale Crediti Compensati: <strong>{formatEuro(totali.totCrediti)}</strong>
@@ -1224,8 +1651,18 @@ export default function ModelloF24Page() {
               </div>
             )}
           </div>
-          <div className="text-2xl font-mono font-extrabold text-blue-900">
-            {formatEuro(totali.saldoFinale)}
+          <div className="flex items-center gap-3">
+            <Button
+              size="sm"
+              onClick={() => salvaModelloF24()}
+              disabled={salvando}
+              className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+            >
+              <Save className="h-4 w-4 mr-1.5" /> {salvando ? 'Salvataggio...' : delegaId ? 'Aggiorna in Archivio' : 'Salva in Archivio'}
+            </Button>
+            <div className="text-2xl font-mono font-extrabold text-blue-900">
+              {formatEuro(totali.saldoFinale)}
+            </div>
           </div>
         </CardContent>
       </Card>
