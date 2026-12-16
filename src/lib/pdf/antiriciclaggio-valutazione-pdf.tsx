@@ -413,6 +413,11 @@ export async function generaAntiriciclaggioValutazionePDF(
             <Text style={styles.cellDetail}>Sede in {azienda.comune || 'Reggio Emilia'} ({azienda.provincia || 'RE'}) - Italia (Paese UE a basso rischio)</Text>
             <Text style={styles.cellScore}>{a4Score}.00 / 4</Text>
           </View>
+          <View style={{ backgroundColor: '#eff6ff', padding: 4, borderBottomWidth: 0.5, borderBottomColor: '#93c5fd' }}>
+            <Text style={{ fontSize: 6.8, color: '#1e3a8a' }}>
+              ESONERO TABELLA B (Regola Tecnica n. 2 CNDCEC aggiornata al 16/01/2025): per tenuta contabilità, bilancio, revisione e assistenza continuativa contabile/fiscale (inclusi forfetari continuativi), la Tabella B è facoltativa e il Rischio Specifico si calcola dividendo Tot. Tabella A : 4.
+            </Text>
+          </View>
           <View style={styles.tableRow}>
             <Text style={styles.cellFactor}>B.1 — Tipologia della prestazione professionale</Text>
             <Text style={styles.cellDetail}>{bot.zonaLabel} ({tipoVerificaLabel})</Text>

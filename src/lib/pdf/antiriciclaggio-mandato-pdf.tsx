@@ -637,55 +637,43 @@ function SecondaPaginaPrivacyEF24({
             <Text style={styles.bold}>9.1 Titolare del trattamento e basi giuridiche: </Text>
             Titolare del trattamento è <Text style={styles.bold}>{studio.denominazione}</Text> – {studio.indirizzo} –
             PEC <Text style={styles.bold}>{studio.pec}</Text> – Email <Text style={styles.bold}>{studio.email}</Text>.
-            La base giuridica è costituita dall&apos;esecuzione del mandato professionale (
-            <Text style={styles.bold}>art. 6, par. 1, lett. b GDPR</Text>) e dall&apos;adempimento degli obblighi di
-            legge fiscali, contabili e antiriciclaggio (<Text style={styles.bold}>art. 6, par. 1, lett. c GDPR</Text>).
-            Per i dati particolari (es. dati sanitari/sindacali dei dipendenti nelle paghe) la base giuridica risiede
-            nell&apos;esercizio dei diritti in materia di diritto del lavoro e sicurezza sociale (
-            <Text style={styles.bold}>art. 9, par. 2, lett. b GDPR</Text>). Non è richiesto alcun consenso facoltativo
-            per il trattamento dei dati strettamente necessari all&apos;esecuzione del mandato.
+            Qualora lo Studio esegua l&apos;elaborazione delle paghe su dati di dipendenti forniti dall&apos;impresa
+            cliente, opera quale Responsabile del trattamento ex <Text style={styles.bold}>art. 28 GDPR</Text> su
+            istruzione del Cliente Titolare. I dati sono trattati lecitamente{' '}
+            <Text style={styles.bold}>senza necessità di acquisire il consenso espresso dell&apos;Interessato</Text>,
+            sulla base di: esecuzione del mandato professionale (
+            <Text style={styles.bold}>art. 6, par. 1, lett. b GDPR</Text>), adempimento di obblighi di legge
+            tributari, previdenziali, lavoristici (L. 12/1979) e antiriciclaggio D.Lgs. 231/2007 (
+            <Text style={styles.bold}>art. 6, par. 1, lett. c GDPR</Text>), gestione di dati particolari in ambito
+            fiscale/CAF e lavoristico (<Text style={styles.bold}>art. 9, par. 2, lett. b e g GDPR</Text>) e legittimo
+            interesse del Titolare (<Text style={styles.bold}>art. 6, par. 1, lett. f GDPR</Text>).
           </Text>
           <Text style={{ fontSize: 7.4, textAlign: 'justify', marginBottom: 3 }}>
-            <Text style={styles.bold}>9.2 Finalità e modalità: </Text>
-            i dati sono trattati con strumenti manuali e informatici idonei a garantirne sicurezza e riservatezza, per
-            finalità di gestione contabile, fiscale, giuslavoristica, trasmissione telematica ad Agenzia delle
-            Entrate/INPS/INAIL e adempimenti antiriciclaggio, e possono essere comunicati a soggetti esterni (banche,
-            PA, consulenti tecnici) operanti quali Responsabili o Titolari autonomi.
+            <Text style={styles.bold}>9.2 Natura del conferimento, modalità e destinatari: </Text>
+            il conferimento è necessario per il mandato e obbligatorio per legge (il rifiuto comporta obbligo di
+            astensione ex <Text style={styles.bold}>art. 42 D.Lgs. 231/2007</Text>). I dati sono trattati con misure
+            tecniche e organizzative adeguate da soggetti autorizzati (art. 29 GDPR) e comunicati esclusivamente nei
+            limiti di legge (Agenzia delle Entrate/Entratel, INPS, INAIL, INL, Centri per l&apos;Impiego, CCIAA, Cassa
+            Edile, fondi previdenziali, CAF, istituti di credito, UIF/GdF/MEF, consulenti legali/assicurativi), senza
+            diffusione né trasferimenti extra-UE privi di garanzie (Capo V GDPR).
           </Text>
           <Text style={{ fontSize: 7.4, textAlign: 'justify', marginBottom: 4 }}>
             <Text style={styles.bold}>9.3 Conservazione e diritti: </Text>
             i dati sono conservati per la durata dell&apos;incarico e successivamente per 10 anni (art. 2220 c.c. e
-            art. 31 D.Lgs. 231/2007). L&apos;interessato può esercitare i diritti ex artt. 15-22 GDPR (accesso,
-            rettifica, cancellazione, limitazione, portabilità, opposizione) via PEC ({studio.pec}) e proporre reclamo
-            al Garante per la Protezione dei Dati Personali (art. 77 GDPR).
+            art. 31 D.Lgs. 231/2007). L&apos;interessato può esercitare i diritti ex artt. 15–22 GDPR via PEC (
+            {studio.pec}) o email ({studio.email}) e proporre reclamo al Garante (www.garanteprivacy.it — art. 77 GDPR).
           </Text>
 
           <View style={[styles.calloutBox, { marginBottom: 3 }]}>
             <Text style={[styles.bold, { fontSize: 7.6, color: '#1e3a8a', marginBottom: 3 }]}>
-              ESPRESSIONE DI CONSENSO PER LE FINALITÀ ULTERIORI — Da barrare a cura del Cliente
+              ATTESTAZIONE DI PRESA VISIONE E RICEVUTA DELL&apos;INFORMATIVA (ART. 13 GDPR)
             </Text>
-            <Text style={{ fontSize: 7.3, marginBottom: 4 }}>
-              Preso atto dell&apos;informativa sopra riportata e dichiarando di averne ricevuto copia, il sottoscritto{' '}
-              <Text style={styles.bold}>{rapprNome}</Text> (per <Text style={styles.bold}>{ragSoc}</Text>):
+            <Text style={{ fontSize: 7.3 }}>
+              Il/La sottoscritto/a <Text style={styles.bold}>{rapprNome}</Text> (per{' '}
+              <Text style={styles.bold}>{ragSoc}</Text>), nella qualità sopra indicata, dichiara di aver ricevuto,
+              letto e compreso la presente Informativa sul trattamento dei dati personali resa ai sensi degli artt. 13
+              e 14 del Regolamento (UE) 2016/679 (GDPR) e del D.Lgs. 196/2003 (come modificato dal D.Lgs. 101/2018).
             </Text>
-            <View style={styles.checkRow}>
-              <View style={styles.checkBoxEmpty} />
-              <Text style={{ fontSize: 7.4, marginRight: 12, fontFamily: 'Helvetica-Bold' }}>AUTORIZZO</Text>
-              <View style={styles.checkBoxEmpty} />
-              <Text style={{ fontSize: 7.4, marginRight: 8, fontFamily: 'Helvetica-Bold' }}>NON AUTORIZZO</Text>
-              <Text style={{ fontSize: 7.3, flex: 1 }}>
-                l&apos;elaborazione di rapporti (&ldquo;reports&rdquo;) e processi di valutazione non strettamente necessari all&apos;esecuzione del mandato.
-              </Text>
-            </View>
-            <View style={styles.checkRow}>
-              <View style={styles.checkBoxEmpty} />
-              <Text style={{ fontSize: 7.4, marginRight: 12, fontFamily: 'Helvetica-Bold' }}>AUTORIZZO</Text>
-              <View style={styles.checkBoxEmpty} />
-              <Text style={{ fontSize: 7.4, marginRight: 8, fontFamily: 'Helvetica-Bold' }}>NON AUTORIZZO</Text>
-              <Text style={{ fontSize: 7.3, flex: 1 }}>
-                la comunicazione dei dati a soggetti diversi da quelli obbligatori per legge (Agenzia Entrate, INPS, INAIL, CCIAA, Cassa Edile).
-              </Text>
-            </View>
           </View>
 
           <View style={styles.signatureRow}>
