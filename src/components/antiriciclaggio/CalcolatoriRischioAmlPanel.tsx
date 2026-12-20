@@ -335,29 +335,15 @@ export function CalcolatoriRischioAmlPanel({
       toast({ title: 'Seleziona prima un cliente per pre-compilare la Lettera di Incarico', variant: 'destructive' })
       return
     }
-    const html = generaHtmlLetteraIncarico({
+    const qs = new URLSearchParams({
       tipo: tipoLettera,
-      azienda: clienteLettera,
-      compensoPersonalizzato: compensoCustom,
-      dataLettera,
-      emittente,
+      formato: modalita === 'WORD' ? 'doc' : 'html',
+      data: dataLettera,
     })
-
-    if (modalita === 'STAMPA') {
-      const w = window.open('', '_blank')
-      if (!w) return
-      w.document.write(html + '<script>window.print();</script>')
-      w.document.close()
-    } else {
-      const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      const safeName = (clienteLettera.ragioneSociale || 'Cliente').replace(/[^a-zA-Z0-9]+/g, '_')
-      a.href = url
-      a.download = `Lettera_Incarico_${tipoLettera}_${safeName}.doc`
-      a.click()
-      URL.revokeObjectURL(url)
-      toast({ title: '✅ Lettera di Incarico scaricata in formato Word / LibreOffice (.doc)' })
+    if (compensoCustom.trim()) qs.set('compenso', compensoCustom.trim())
+    window.open(`/api/aziende/${clienteLettera.id}/lettera-incarico?${qs.toString()}`, '_blank')
+    if (modalita === 'WORD') {
+      toast({ title: '✅ Lettera di Incarico (con Tariffe Personalizzate) scaricata in Word / LibreOffice (.doc)' })
     }
   }
 

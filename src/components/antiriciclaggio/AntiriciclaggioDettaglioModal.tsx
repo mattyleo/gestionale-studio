@@ -112,7 +112,7 @@ export function AntiriciclaggioDettaglioModal({
     if (!aziendaId) return
     setLoading(true)
     try {
-      const res = await fetch(`/api/antiriciclaggio/${aziendaId}`)
+      const res = await fetch(`/api/antiriciclaggio/${aziendaId}?t=${Date.now()}`, { cache: 'no-store' })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
       const az = data.azienda
@@ -139,7 +139,7 @@ export function AntiriciclaggioDettaglioModal({
         cfRappresentante: az.cfRappresentante || '',
         dataNascitaRappr: az.dataNascitaRappr ? new Date(az.dataNascitaRappr).toISOString().split('T')[0] : '',
         luogoNascitaRappr: az.luogoNascitaRappr || '',
-        documentoTipo: az.documentoTipo || 'carta_identita',
+        documentoTipo: (az.documentoTipo || 'carta_identita').toLowerCase(),
         documentoNumero: az.documentoNumero || '',
         documentoRilasciatoDa: az.documentoRilasciatoDa || '',
         documentoDataRilascio: az.documentoDataRilascio ? new Date(az.documentoDataRilascio).toISOString().split('T')[0] : '',
@@ -1236,26 +1236,26 @@ export function AntiriciclaggioDettaglioModal({
                           type="button"
                           size="sm"
                           onClick={() =>
-                            window.open(`/api/antiriciclaggio/${aziendaId}/pdf?tipo=mandato`, '_blank')
+                            window.open(`/api/aziende/${aziendaId}/lettera-incarico`, '_blank')
                           }
                           className="h-7 text-xs bg-indigo-700 hover:bg-indigo-800 text-white font-bold shadow-sm"
-                          title="Stampa Lettera d'Incarico generata automaticamente in base al Servizio/Settore assegnato al cliente (Contabilità, Forfettario, Paghe, Occasionale)"
+                          title="Stampa Lettera di Incarico ufficiale (6 Schede + Preventivo Automatizzato da Tariffe Personalizzate + AML + Privacy GDPR)"
                         >
                           <Printer className="h-3.5 w-3.5 mr-1" />
-                          Stampa Mandato Cliente (Auto)
+                          Lettera di Incarico (Auto + Tariffe)
                         </Button>
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           onClick={() =>
-                            window.open(`/api/antiriciclaggio/${aziendaId}/pdf?tipo=mandato&variante=PAGHE`, '_blank')
+                            window.open(`/api/aziende/${aziendaId}/lettera-incarico?tipo=PAGHE_LAVORO`, '_blank')
                           }
                           className="h-7 text-xs bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 font-bold"
-                          title="Stampa Lettera d'Incarico Amministrazione del Personale Dipendente (Paghe, esenzione AVC art. 17 co. 7, Privacy art. 9 GDPR, Delega F24)"
+                          title="Lettera di Incarico Paghe, Amministrazione Personale & Consulenza Lavoro (6 Schede, Sez. A Esente + Sez. B AVC, Art. 28 GDPR, Tariffe Personalizzate)"
                         >
                           <Printer className="h-3.5 w-3.5 mr-1 text-amber-700" />
-                          Mandato Paghe
+                          Incarico Paghe / Lavoro
                         </Button>
                         <Button
                           type="button"
@@ -1263,15 +1263,15 @@ export function AntiriciclaggioDettaglioModal({
                           size="sm"
                           onClick={() =>
                             window.open(
-                              `/api/antiriciclaggio/${aziendaId}/pdf?tipo=mandato&variante=CONTABILITA`,
+                              `/api/aziende/${aziendaId}/lettera-incarico?tipo=ORDINARIA`,
                               '_blank'
                             )
                           }
                           className="h-7 text-xs bg-blue-50 hover:bg-blue-100 text-blue-900 border-blue-300 font-bold"
-                          title="Stampa Lettera di Incarico Professionale per Tenuta Contabilità Ordinaria e Bilancio (compenso da compilare + Antiriciclaggio + Privacy + Delega F24)"
+                          title="Lettera di Incarico Contabilità Ordinaria e Bilancio (6 Schede + Tariffe Personalizzate + AML + Privacy GDPR)"
                         >
                           <Printer className="h-3.5 w-3.5 mr-1 text-blue-700" />
-                          Mandato Contabilità Ord.
+                          Incarico Contab. Ord.
                         </Button>
                         <Button
                           type="button"
@@ -1279,15 +1279,15 @@ export function AntiriciclaggioDettaglioModal({
                           size="sm"
                           onClick={() =>
                             window.open(
-                              `/api/antiriciclaggio/${aziendaId}/pdf?tipo=mandato&variante=SEMPLIFICATA`,
+                              `/api/aziende/${aziendaId}/lettera-incarico?tipo=SEMPLIFICATA`,
                               '_blank'
                             )
                           }
                           className="h-7 text-xs bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-300 font-bold"
-                          title="Stampa Lettera di Incarico Professionale per Tenuta Contabilità Semplificata (compenso da compilare + Antiriciclaggio + Privacy + Delega F24)"
+                          title="Lettera di Incarico Contabilità Semplificata (6 Schede + Preventivo Automatizzato + AML + Privacy GDPR)"
                         >
                           <Printer className="h-3.5 w-3.5 mr-1 text-sky-700" />
-                          Mandato Contabilità Sempl.
+                          Incarico Contab. Sempl.
                         </Button>
                         <Button
                           type="button"
@@ -1295,15 +1295,15 @@ export function AntiriciclaggioDettaglioModal({
                           size="sm"
                           onClick={() =>
                             window.open(
-                              `/api/antiriciclaggio/${aziendaId}/pdf?tipo=mandato&variante=FORFETTARI`,
+                              `/api/aziende/${aziendaId}/lettera-incarico?tipo=FORFETARIO`,
                               '_blank'
                             )
                           }
                           className="h-7 text-xs bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-300 font-bold"
-                          title="Stampa Lettera di Incarico Professionale per Dichiarazioni e Consulenza in Regime Forfetario (compenso da compilare + Antiriciclaggio + Privacy + Delega F24)"
+                          title="Lettera di Incarico Regime Forfetario RF19 (6 Schede + Preventivo Automatizzato + AML + Privacy GDPR)"
                         >
                           <Printer className="h-3.5 w-3.5 mr-1 text-purple-700" />
-                          Mandato Forfetario
+                          Incarico Forfetario
                         </Button>
                         <Button
                           type="button"

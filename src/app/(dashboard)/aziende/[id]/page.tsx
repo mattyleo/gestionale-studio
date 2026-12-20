@@ -262,7 +262,7 @@ export default function AziendaDettaglioPage() {
         cfRappresentante: datiAz.cfRappresentante || '',
         dataNascitaRappr: datiAz.dataNascitaRappr ? new Date(datiAz.dataNascitaRappr).toISOString().split('T')[0] : '',
         luogoNascitaRappr: datiAz.luogoNascitaRappr || '',
-        documentoTipo: datiAz.documentoTipo || 'CARTA_IDENTITA',
+        documentoTipo: (datiAz.documentoTipo || 'CARTA_IDENTITA').toUpperCase(),
         documentoNumero: datiAz.documentoNumero || '',
         documentoRilasciatoDa: datiAz.documentoRilasciatoDa || '',
         documentoDataRilascio: datiAz.documentoDataRilascio ? new Date(datiAz.documentoDataRilascio).toISOString().split('T')[0] : '',
@@ -549,6 +549,26 @@ export default function AziendaDettaglioPage() {
           <Badge variant={!azienda.archiviata ? 'success' : 'secondary'}>
             {!azienda.archiviata ? 'Attiva' : 'Archiviata'}
           </Badge>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => window.open(`/api/aziende/${aziendaId}/lettera-incarico`, '_blank')}
+            className="border-purple-300 text-purple-800 bg-purple-50/70 hover:bg-purple-100 font-semibold"
+            title="Stampa Lettera di Incarico Professionale (6 Schede) con Preventivo Automatizzato letto dalle Tariffe Personalizzate del cliente"
+          >
+            <FileText className="h-4 w-4 mr-1.5 text-purple-700" />
+            Lettera di Incarico
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => window.open(`/api/antiriciclaggio/${aziendaId}/pdf?tipo=dichiarazione`, '_blank')}
+            className="border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+            title="Stampa Modello AV.4 — Dichiarazione del Cliente (Art. 22 D.Lgs. 231/2007)"
+          >
+            <ShieldCheck className="h-4 w-4 mr-1.5 text-emerald-700" />
+            Mod. AV.4
+          </Button>
           <Button
             type="button"
             variant="outline"

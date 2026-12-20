@@ -379,6 +379,20 @@ export async function generaAntiriciclaggioValutazionePDF(
               <Text style={styles.value}>{bot.rischioInerente.toFixed(2)} / 4.00</Text>
             </View>
           </View>
+          {(String(azienda.settoreAttivita || '').toUpperCase() === 'PAGHE' ||
+            String(azienda.settoreAttivita || '').toUpperCase() === 'MISTO') && (
+            <View style={{ marginTop: 4, padding: 5, backgroundColor: '#eff6ff', borderWidth: 0.5, borderColor: '#93c5fd', borderRadius: 3 }}>
+              <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#1e3a8a', marginBottom: 2 }}>
+                ZONA 2 (ESENTE L. 12/1979): Elaborazione buste paga, LUL, UniEmens, F24, CU, 770, INAIL — Esente AVC ex art. 17, co. 7, D.Lgs. 231/07
+              </Text>
+              <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#9a3412', marginBottom: 2 }}>
+                ZONA 3 — CONSULENZA DEL LAVORO (SOGGETTA AD AVC — SCHEDA 2, TABELLA A + B : 10):
+              </Text>
+              <Text style={{ fontSize: 6.7, color: '#1e293b' }}>
+                [ ] Assunzioni con consulenza contrattuale / sgravi  ·  [ ] Aperture/cessazioni/variazioni INPS, INAIL, Cassa Edile  ·  [ ] Modulistica giuslavorista e regolamenti  ·  [ ] Assistenza Cassa Integrazione (CIGO/CIGS/FIS)  ·  [ ] Licenziamenti e procedimenti disciplinari  ·  [ ] Piani di Welfare Aziendale / Flexible Benefit
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Sezione II: Valutazione del Rischio Specifico (Tabella A + Tabella B CNDCEC) */}
@@ -399,8 +413,12 @@ export async function generaAntiriciclaggioValutazionePDF(
             <Text style={styles.cellScore}>{a1Score}.00 / 4</Text>
           </View>
           <View style={styles.tableRowAlt}>
-            <Text style={styles.cellFactor}>A.2 — Prevalente attività svolta</Text>
-            <Text style={styles.cellDetail}>Attività economica ordinaria ({azienda.settoreAttivita || 'CONTABILITA'}) priva di anomalie</Text>
+            <Text style={styles.cellFactor}>A.2 — Prevalente attività svolta dal cliente</Text>
+            <Text style={styles.cellDetail}>
+              {azienda.codiceAteco || azienda.descrizioneAteco
+                ? `ATECO ${azienda.codiceAteco || '—'}${azienda.descrizioneAteco ? ` — ${azienda.descrizioneAteco}` : ''} (da Visura / Anagrafica)`
+                : 'Attività economica effettiva del cliente come da Visura Camerale / Codice ATECO'}
+            </Text>
             <Text style={styles.cellScore}>{a2Score}.00 / 4</Text>
           </View>
           <View style={styles.tableRow}>
@@ -566,8 +584,8 @@ export async function generaAntiriciclaggioValutazionePDF(
               </Text>
             </View>
             <View style={styles.col}>
-              <Text style={styles.label}>2. Modalità di Identificazione</Text>
-              <Text style={styles.value}>In presenza fisica del cliente / Documento d&apos;identità in corso di validità</Text>
+              <Text style={styles.label}>2. Modalità di Identificazione (AV.3)</Text>
+              <Text style={styles.value}>[ ] In presenza fisica  /  [ ] A distanza (PEC + Firma Digitale / Visura / SPID-CIE ex art. 19)</Text>
             </View>
           </View>
           <View style={styles.row}>
@@ -578,8 +596,10 @@ export async function generaAntiriciclaggioValutazionePDF(
               </Text>
             </View>
             <View style={styles.col}>
-              <Text style={styles.label}>4. Consultazione Liste PPE e Liste Antiterrorismo UE/ONU</Text>
-              <Text style={styles.value}>Esito NEGATIVO — Assenza di iscrizioni in liste di congelamento o PEP</Text>
+              <Text style={styles.label}>4. Istruttoria PPE e Liste Congelamento Antiterrorismo UE/ONU</Text>
+              <Text style={styles.value}>
+                Verifica mediante AV.4, assenza notorietà e controllo liste congelamento UE/ONU — Esito: {azienda.antiriciclaggioPep ? '[ ] NEGATIVO  /  [X] POSITIVO (PPE)' : '[X] NEGATIVO  /  [ ] POSITIVO'}
+              </Text>
             </View>
           </View>
           <View style={styles.row}>
