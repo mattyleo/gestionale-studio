@@ -51,6 +51,7 @@ import {
 } from '@/components/ui/table'
 import { useToast } from '@/hooks/use-toast'
 import { AntiriciclaggioDettaglioModal } from '@/components/antiriciclaggio/AntiriciclaggioDettaglioModal'
+import { CalcolatoriRischioAmlPanel } from '@/components/antiriciclaggio/CalcolatoriRischioAmlPanel'
 
 export default function AntiriciclaggioPage() {
   const { toast } = useToast()
@@ -82,6 +83,8 @@ export default function AntiriciclaggioPage() {
   const [regolarizzando, setRegolarizzando] = React.useState(false)
   const [mostraGuida, setMostraGuida] = React.useState(false)
   const [mostraMappaMentale, setMostraMappaMentale] = React.useState(false)
+  const [calcolatoreOpen, setCalcolatoreOpen] = React.useState(false)
+  const [calcolatoreTab, setCalcolatoreTab] = React.useState<'cliente' | 'studio' | 'lettere'>('cliente')
 
   const caricaDati = React.useCallback(async () => {
     setLoading(true)
@@ -205,6 +208,36 @@ export default function AntiriciclaggioPage() {
           >
             <Sparkles className="h-4 w-4 mr-1.5 text-amber-300" />
             {regolarizzando ? 'Regolarizzazione in corso...' : 'Regolarizza Posizione Studio (CNDCEC 2025)'}
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => { setCalcolatoreTab('cliente'); setCalcolatoreOpen(true) }}
+            className="border-emerald-400 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 font-semibold"
+            title="Calcolatore interattivo Scheda Valutazione Rischio Cliente (Art. 17 D.Lgs. 231/2007 — RT n. 2)"
+          >
+            <ShieldCheck className="h-4 w-4 mr-1 text-emerald-700" /> Calcolatore Rischio Art. 17
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => { setCalcolatoreTab('studio'); setCalcolatoreOpen(true) }}
+            className="border-amber-400 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
+            title="Calcolatore interattivo Autovalutazione Rischio Studio (Artt. 15 e 16-ter — Mod. AV.0)"
+          >
+            <Building className="h-4 w-4 mr-1 text-amber-700" /> Autovalutazione Studio Art. 15
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => { setCalcolatoreTab('lettere'); setCalcolatoreOpen(true) }}
+            className="border-purple-400 text-purple-900 bg-purple-50 hover:bg-purple-100 font-semibold"
+            title="Genera le 4 Lettere di Incarico ufficiali Studio Tuzio pre-compilate (PDF A4 o Word .doc)"
+          >
+            <FileText className="h-4 w-4 mr-1 text-purple-700" /> Lettere Incarico (4 Modelli)
           </Button>
 
           <Button
@@ -979,6 +1012,15 @@ export default function AntiriciclaggioPage() {
         open={modalOpen}
         onOpenChange={setModalOpen}
         onSuccess={caricaDati}
+      />
+
+      {/* Calcolatori Rischio Art. 17 / Art. 15 (da Excel CNDCEC) & 4 Lettere di Incarico Studio */}
+      <CalcolatoriRischioAmlPanel
+        open={calcolatoreOpen}
+        onOpenChange={setCalcolatoreOpen}
+        initialTab={calcolatoreTab}
+        aziende={aziende}
+        onSaved={caricaDati}
       />
     </div>
   )
