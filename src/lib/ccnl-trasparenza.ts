@@ -136,7 +136,7 @@ export function generaHtmlTrattamentoIntegrativo(params: {
         <div style="text-align:right;font-size:8.5pt;">
           <strong>INFORMATIVA AL LAVORATORE</strong><br/>
           Dipendente: <strong>${params.dipendenteNomeCompleto}</strong><br/>
-          ${params.aziendaComune || ''}, lì ${oggi}
+          ${params.aziendaComune || ''}, lì ____/____/________
         </div>
       </div>
 
@@ -167,7 +167,7 @@ export function generaHtmlTrattamentoIntegrativo(params: {
           <div>[ &nbsp; ] Richiedo — sotto la mia responsabilità — l'applicazione per redditi tra € 15.000 ed € 28.000 solo in sede di conguaglio.</div>
         </div>
         <div style="display:flex;justify-content:space-between;margin-top:18px;font-size:9pt;">
-          <div>${params.aziendaComune || 'Luogo'}, lì ${oggi}</div>
+          <div>${params.aziendaComune || 'Luogo'}, lì ____/____/________</div>
           <div style="text-align:center;">
             Firma del Lavoratore (${params.dipendenteNomeCompleto})<br/><br/>
             ____________________________________________

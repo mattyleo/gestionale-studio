@@ -23,7 +23,7 @@ export const MODELLI_PAGHE_DEFAULT: PayrollTemplateDef[] = [
 C.F. {{DIPENDENTE_CF}}
 {{DIPENDENTE_INDIRIZZO}}
 
-{{AZIENDA_COMUNE}}, lì {{DATA_OGGI}}
+{{AZIENDA_COMUNE}}, lì {{DATA_ASSUNZIONE}}
 
 OGGETTO: Lettera di assunzione — Contratto individuale di lavoro subordinato ({{TIPO_CONTRATTO}})
 

@@ -496,7 +496,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
           .firma-label { font-weight: 700; font-size: 10pt; }
           .firma-sub { font-size: 9pt; color: #4b5563; margin-bottom: 36px; }
           .firma-line { border-top: 1px solid #374151; }
-          @media print { .no-print { display: none; } body { padding: 0; } }
+          @media print { .no-print { display: none !important; } body { padding: 0; } }
         </style>
       </head>
       <body>
@@ -516,8 +516,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
               <p>P.IVA: ${dati?.azienda?.partitaIva || '—'} · C.F.: ${dati?.azienda?.codiceFiscale || '—'} · ${dati?.azienda?.comune || ''}</p>
             </div>
             <div style="text-align:right;font-size:9pt;color:#6b7280;">
-              Fascicolo Assunzione Dipendente<br/>
-              ${new Date().toLocaleDateString('it-IT')}
+              Fascicolo Assunzione Dipendente
             </div>
           </div>
           <div class="corpo">${escapeHtml(testoLettera)}</div>
@@ -713,7 +712,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
           .firme { display: flex; justify-content: space-between; gap: 40px; margin-top: 40px; page-break-inside: avoid; }
           .firma-box { flex: 1; }
           .firma-line { border-top: 1px solid #374151; margin-top: 40px; }
-          @media print { .no-print { display: none; } body { padding: 0; } }
+          @media print { .no-print { display: none !important; } body { padding: 0; } }
         </style>
       </head>
       <body>
