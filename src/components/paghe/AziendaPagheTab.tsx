@@ -504,7 +504,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
       <body>
         ${!perWord ? `<div class="no-print" style="background:#eff6ff;border:1px solid #93c5fd;padding:10px 14px;border-radius:8px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;">
           <span style="font-size:12px;color:#1e3a8a;font-weight:600;">
-            Fascicolo pronto: Lettera di Assunzione${testoTrasp ? ' + Decreto Trasparenza (D.Lgs. 104/2022)' : ''}${testoPriv ? ' + Privacy GDPR' : ''}${allegaTrattamentoIntegrativo ? ' + Trattamento Integrativo (D.L. 3/2020)' : ''}
+            Fascicolo pronto: Lettera di Assunzione${testoTrasp ? ' + Decreto Trasparenza (D.Lgs. 104/2022)' : ''}${testoPriv ? ' + Privacy GDPR' : ''}${allegaTrattamentoIntegrativo ? ' + Trattamento Integrativo (D.L. 3/2020)' : ''}${allegaTfr2 ? ' + Modello TFR2' : ''}
           </span>
           <button onclick="window.print()" style="background:#1d4ed8;color:#fff;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;">
             Stampa / Salva come PDF
@@ -533,10 +533,16 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
               : schedaCcnlScelta === 'AUTO'
               ? trovaSchedaCcnlTrasparenza(dipendenteLettera?.ccnl)
               : SCHEDE_CCNL_TRASPARENZA.find((s) => s.codiceCnel === schedaCcnlScelta) || null
+          if (schedaCcnl) {
+            return `
+        <div class="page page-break">
+          ${schedaCcnl.contenutoHtml}
+        </div>`
+          }
           return `
         <div class="page page-break">
-          <span class="badge-all">ALLEGATO 1 — MODELLO DECRETO TRASPARENZA (D.LGS. 104/2022)${schedaCcnl ? ` • ${schedaCcnl.codiceCnel}` : ''}</span>
-          ${schedaCcnl ? `<div style="margin-bottom:14px;">${schedaCcnl.contenutoHtml}</div>` : `<div class="corpo">${escapeHtml(testoTrasp)}</div>`}
+          <span class="badge-all">ALLEGATO 1 — MODELLO DECRETO TRASPARENZA (D.LGS. 104/2022)</span>
+          <div class="corpo">${escapeHtml(testoTrasp)}</div>
           ${firmaBlock}
         </div>`
         })()}
