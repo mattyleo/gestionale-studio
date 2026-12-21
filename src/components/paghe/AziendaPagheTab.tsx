@@ -61,6 +61,7 @@ import {
   SCHEDE_CCNL_TRASPARENZA,
   trovaSchedaCcnlTrasparenza,
   generaHtmlTrattamentoIntegrativo,
+  generaHtmlModuloTfr2,
 } from '@/lib/ccnl-trasparenza'
 
 interface AziendaPagheTabProps {
@@ -139,6 +140,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
   const [allegaTrasparenza, setAllegaTrasparenza] = React.useState(true)
   const [allegaPrivacy, setAllegaPrivacy] = React.useState(true)
   const [allegaTrattamentoIntegrativo, setAllegaTrattamentoIntegrativo] = React.useState(true)
+  const [allegaTfr2, setAllegaTfr2] = React.useState(true)
   const [schedaCcnlScelta, setSchedaCcnlScelta] = React.useState<string>('AUTO')
   const [testoLetteraModificabile, setTestoLetteraModificabile] = React.useState<string>('')
   const [overrideLettera, setOverrideLettera] = React.useState({
@@ -557,6 +559,21 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
             aziendaCf: dati?.azienda?.codiceFiscale || dati?.azienda?.partitaIva,
             dipendenteNomeCompleto: dipendenteLettera ? `${dipendenteLettera.cognome} ${dipendenteLettera.nome}` : 'Dipendente',
             dipendenteCf: dipendenteLettera?.codiceFiscale,
+          })}
+        </div>` : ''}
+
+        ${allegaTfr2 ? `
+        <div class="page page-break">
+          <span class="badge-all">ALLEGATO ${(testoTrasp ? 1 : 0) + (testoPriv ? 1 : 0) + (allegaTrattamentoIntegrativo ? 1 : 0) + 1} — MODELLO TFR2 SCELTA DESTINAZIONE TFR (D.LGS. 252/2005)</span>
+          ${generaHtmlModuloTfr2({
+            aziendaNome: dati?.azienda?.ragioneSociale || aziendaNome,
+            aziendaIndirizzo: dati?.azienda?.indirizzo,
+            aziendaComune: dati?.azienda?.comune,
+            aziendaCap: dati?.azienda?.cap,
+            aziendaCf: dati?.azienda?.codiceFiscale || dati?.azienda?.partitaIva,
+            dipendenteNomeCompleto: dipendenteLettera ? `${dipendenteLettera.cognome} ${dipendenteLettera.nome}` : 'Dipendente',
+            dipendenteCf: dipendenteLettera?.codiceFiscale,
+            dataAssunzione: dipendenteLettera?.dataAssunzione,
           })}
         </div>` : ''}
       </body>
@@ -1600,6 +1617,54 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
                   </span>
                 </div>
               </label>
+
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allegaTfr2}
+                  onChange={(e) => setAllegaTfr2(e.target.checked)}
+                  className="mt-0.5 rounded text-emerald-600 h-4 w-4"
+                />
+                <div>
+                  <span className="font-semibold text-gray-900 block">
+                    Allega Modulo Scelta Destinazione TFR (Modello TFR2 — D.Lgs. 252/2005)
+                  </span>
+                  <span className="text-[11px] text-gray-600">
+                    Pre-compilato con Datore di Lavoro, Dipendente, C.F. e Data Assunzione (scelta TFR in azienda o Fondo Pensione).
+                  </span>
+                </div>
+              </label>
+
+              <div className="pt-1 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[11px]"
+                  onClick={() => {
+                    setAllegaTrasparenza(false)
+                    setAllegaPrivacy(false)
+                    setAllegaTrattamentoIntegrativo(false)
+                    setAllegaTfr2(false)
+                  }}
+                >
+                  Solo Lettera di Assunzione (togli allegati)
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[11px]"
+                  onClick={() => {
+                    setAllegaTrasparenza(true)
+                    setAllegaPrivacy(true)
+                    setAllegaTrattamentoIntegrativo(true)
+                    setAllegaTfr2(true)
+                  }}
+                >
+                  Seleziona tutto il Kit Assunzione
+                </Button>
+              </div>
             </div>
           </div>
 
