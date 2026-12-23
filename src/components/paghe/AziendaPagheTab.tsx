@@ -1805,7 +1805,7 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
               Autocompilazione Lettere da Formulario dello Studio (IA Locale)
             </DialogTitle>
             <DialogDescription className="text-xs">
-              L&apos;Agente IA legge il tuo formulario caricato nella Biblioteca (Agenti IA &amp; Fiscale → Biblioteca Normativa &amp; Formulari), prende automaticamente tutti i dati di {aziendaNome} e del dipendente scelto e compila la lettera pronta da stampare.
+              Compila automaticamente lettere e atti paghe (Proroga, Distacco, Trasformazione, Smart Working, Contestazione, Variazione Orario) prendendo tutti i dati di {aziendaNome} e del dipendente scelto: cerca prima nei tuoi Formulari caricati in Biblioteca IA e, se non presenti, usa i Modelli Giuslavoristici Standard dello Studio.
             </DialogDescription>
           </DialogHeader>
 
@@ -1852,8 +1852,10 @@ export function AziendaPagheTab({ aziendaId, aziendaNome }: AziendaPagheTabProps
               <div className="flex flex-wrap gap-1.5 pt-0.5">
                 {[
                   'Lettera di proroga contratto a tempo determinato',
+                  'Lettera di distacco temporaneo lavoratore (Art. 30 D.Lgs. 276/2003)',
                   'Trasformazione da tempo determinato a indeterminato',
                   'Lettera di assunzione con patto di prova',
+                  'Variazione orario (Part-Time / Full-Time)',
                   'Accordo di lavoro agile / smart working',
                   'Contestazione disciplinare',
                 ].map((sug) => (
